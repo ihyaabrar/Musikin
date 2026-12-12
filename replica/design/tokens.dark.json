@@ -1,0 +1,7 @@
+{
+  "color": {
+    "bg": "#0a1120", "surface": "#121c30", "border": "#24324b", "border-input": "#6f80a0",
+    "text": "#e9eff9", "text-muted": "#a3b2ca", "accent": "#6f9fff", "on-accent": "#0a1120", "danger": "#ff8f85"
+  },
+  "pairs": [["text","bg"],["text","surface"],["text-muted","bg"],["text-muted","surface"],["on-accent","accent"],["accent","bg"],["accent","surface"],["danger","bg"],["border-input","bg","ui"]]
+}

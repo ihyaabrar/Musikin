@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Musikin</string>
+    <string name="title_activity_main">Musikin</string>
+    <string name="package_name">app.musikin.player</string>
+    <string name="custom_url_scheme">app.musikin.player</string>
+</resources>

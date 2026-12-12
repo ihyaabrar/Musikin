@@ -1,0 +1,50 @@
+feature,area,priority,original,clone,notes
+Play a track from any list,playback,must,yes,yes,
+Play / pause,playback,must,yes,yes,
+Next / previous track,playback,must,yes,yes,
+Seek within a track,playback,must,yes,yes,
+Persistent mini player,playback,must,yes,yes,
+Full-screen now playing,playback,must,yes,yes,
+Shuffle,playback,should,yes,yes,
+Repeat off / all / one,playback,should,yes,yes,
+Volume control (desktop),playback,could,yes,yes,
+OS media controls (Media Session),playback,should,yes,yes,
+Keyboard shortcuts,playback,could,yes,yes,
+Home with recently played,browse,must,yes,yes,
+Browse collections,browse,must,yes,yes,
+Search tracks and playlists,search,must,yes,yes,
+Browse by mood,search,could,yes,yes,
+Like a track,library,must,yes,yes,
+Liked songs list,library,must,yes,yes,
+Create playlist,library,must,yes,yes,
+Rename / delete playlist,library,should,yes,yes,
+Add / remove track in playlist,library,must,yes,yes,
+Library filter chips,library,could,yes,partial,sort (recent / A to Z / type) instead of chips
+Queue view,queue,should,yes,yes,
+Play next / add to queue,queue,should,yes,yes,
+Remove from queue,queue,should,yes,yes,
+Light / dark theme,settings,should,yes,yes,
+Data persists between visits,platform,must,yes,yes,
+Play own audio files,platform,should,no,yes,added: replaces licensed catalogue
+Installable Android / iOS app,platform,should,yes,partial,Capacitor Android project added; iOS needs a Mac
+Trending and genre charts,browse,should,yes,yes,Audius trending
+Email and password sign-in,platform,should,yes,yes,"accounts on this device, PBKDF2 hashed"
+Sleep timer and playback speed,playback,could,yes,yes,
+Artist pages,browse,should,yes,yes,"Audius artists: popular, albums, similar"
+Albums and public playlists,browse,should,yes,yes,Audius playlists and albums
+Radio and autoplay of similar tracks,playback,should,yes,yes,genre recommendations plus same artist
+Search by artist and playlist,search,should,yes,yes,tabs on Audius results
+Save artists and playlists to library,library,could,yes,yes,"device only, not an Audius follow"
+Licensed music catalogue,content,must,yes,partial,replaced: Audius open API (independent artists) + generated + own files
+Social and followers,platform,should,yes,skip,the network is not a feature
+Lyrics,content,could,yes,skip,licensed
+Podcasts,content,could,yes,skip,separate content business
+Personalised recommendations,browse,should,yes,partial,"Because you liked" shelf and radio from Audius genre/artist; no listening model
+Cross-device remote,playback,could,yes,skip,out of scope
+Reorder queue and playlists,playback,should,yes,yes,drag handle plus arrow keys; playlists in Edit order mode
+Share a track,platform,could,yes,yes,share sheet or copy link (Audius tracks)
+Recent searches,search,could,yes,yes,last 6 searches the user acted on
+Sidebar library (desktop),library,should,yes,yes,liked / downloads / playlists / saved items in the rail
+Library backup and restore,library,should,no,yes,"JSON file, merge on restore; Android copies to clipboard until filesystem plugin"
+Speed and sleep timer in player,playback,could,yes,yes,compact selects in Now Playing
+Keyboard shortcuts,playback,could,yes,yes,Space / arrows / Shift+arrows

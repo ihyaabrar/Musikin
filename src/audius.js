@@ -1,0 +1,193 @@
+// Audius open API: full tracks from independent artists, no key needed.
+// Docs: https://docs.audius.org/developers/api
+const API = 'https://api.audius.co/v1';
+const APP = 'musikin';
+
+export const GENRES = ['Electronic', 'Lo-Fi', 'Hip-Hop/Rap', 'Ambient', 'Pop', 'R&B/Soul', 'Rock', 'Jazz', 'Acoustic', 'House'];
+
+// Every Audius track seen this visit. store.js persists the ones the user keeps.
+export const remoteTracks = new Map();
+
+// ---------- artwork hosts ----------
+// Audius serves images from many independent nodes; some are down at any time.
+// A host that failed once is skipped for the rest of the visit in favour of a mirror.
+const deadHosts = new Set();
+export const markDead = (host) => deadHosts.add(host);
+
+export function artUrl(src, mirrors = []) {
+  if (!src) return '';
+  try {
+    const u = new URL(src);
+    if (!deadHosts.has(u.origin)) return src;
+    const alt = mirrors.find((m) => !deadHosts.has(m));
+    return alt ? alt + u.pathname : '';
+  } catch {
+    return '';
+  }
+}
+
+const pics = (a) => a || {};
+
+function normalize(t) {
+  const art = pics(t.artwork);
+  return {
+    id: `a:${t.id}`,
+    title: t.title,
+    artist: t.user?.name || 'Unknown artist',
+    artistId: t.user?.id || '',
+    duration: t.duration || 0,
+    source: 'audius',
+    genre: t.genre || '',
+    art: art['480x480'] || art['150x150'] || '',
+    artSmall: art['150x150'] || art['480x480'] || '',
+    mirrors: art.mirrors || [],
+    url: t.permalink ? `https://audius.co${t.permalink}` : 'https://audius.co',
+    // Only tracks whose artist allows downloads may be saved for offline.
+    downloadable: !!t.is_downloadable && !t.is_download_gated,
+  };
+}
+
+function normArtist(u) {
+  const p = pics(u.profile_picture);
+  const c = pics(u.cover_photo);
+  return {
+    id: u.id,
+    name: u.name || u.handle || 'Unknown artist',
+    handle: u.handle || '',
+    verified: !!u.is_verified,
+    followers: u.follower_count || 0,
+    tracks: u.track_count || 0,
+    bio: (u.bio || '').trim(),
+    avatar: p['480x480'] || p['150x150'] || '',
+    avatarMirrors: p.mirrors || [],
+    banner: c['2000x'] || c['640x'] || '',
+    bannerSmall: c['640x'] || '', // phones: a 110px-tall strip does not need the 2000px image
+    bannerMirrors: c.mirrors || [],
+    url: u.handle ? `https://audius.co/${u.handle}` : 'https://audius.co',
+  };
+}
+
+function normSet(p) {
+  const art = pics(p.artwork);
+  return {
+    id: p.id,
+    name: p.playlist_name || 'Untitled',
+    owner: p.user?.name || '',
+    ownerId: p.user?.id || '',
+    isAlbum: !!p.is_album,
+    count: p.track_count || 0,
+    art: art['480x480'] || art['150x150'] || '',
+    mirrors: art.mirrors || [],
+    description: (p.description || '').trim(),
+    url: p.permalink ? `https://audius.co${p.permalink}` : 'https://audius.co',
+  };
+}
+
+export const streamUrl = (id) => `${API}/tracks/${encodeURIComponent(id.slice(2))}/stream?app_name=${APP}`;
+
+async function get(path) {
+  const res = await fetch(`${API}${path}${path.includes('?') ? '&' : '?'}app_name=${APP}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()).data ?? [];
+}
+
+const playable = (t) => t && t.is_streamable !== false && !t.is_stream_gated && !t.is_delete;
+
+async function tracks(path) {
+  const data = await get(path);
+  return data.filter(playable).map((t) => {
+    const n = normalize(t);
+    remoteTracks.set(n.id, n);
+    return n.id;
+  });
+}
+
+const enc = encodeURIComponent;
+
+// Audius has no "related tracks" endpoint, so radio mixes recommendations in the
+// seed's genre with more from the same artist.
+async function radio(trackId, seed) {
+  const raw = trackId.slice(2);
+  const [byGenre, byArtist] = await Promise.all([
+    seed?.genre ? tracks(`/tracks/recommended?limit=25&genre=${enc(seed.genre)}&exclusion_list=${enc(raw)}`).catch(() => []) : [],
+    seed?.artistId ? tracks(`/users/${enc(seed.artistId)}/tracks?sort=plays&limit=10`).catch(() => []) : [],
+  ]);
+  return mixRadio(trackId, byGenre, byArtist);
+}
+
+// Two from the genre for every one from the artist, so the radio drifts outward. Pure, tested.
+export function mixRadio(seedId, byGenre, byArtist, max = 30) {
+  const out = [];
+  const seen = new Set([seedId]);
+  const push = (id) => { if (id && !seen.has(id) && out.length < max) { seen.add(id); out.push(id); } };
+  const g = [...byGenre];
+  const a = [...byArtist];
+  while ((g.length || a.length) && out.length < max) {
+    push(g.shift());
+    push(g.shift());
+    push(a.shift());
+  }
+  return out;
+}
+
+// Seed lookup lives with the caller (store.js knows saved tracks too).
+let seedOf = (id) => remoteTracks.get(id);
+export const setSeedLookup = (fn) => { seedOf = fn; };
+
+// Each cache key maps to one request. Track lists resolve to ids, the rest to objects.
+function loader(key) {
+  const i = key.indexOf(':');
+  const kind = i < 0 ? key : key.slice(0, i);
+  const arg = i < 0 ? '' : key.slice(i + 1);
+  switch (kind) {
+    case 'trending': return tracks('/tracks/trending?time=week&limit=30');
+    case 'underground': return tracks('/tracks/trending/underground?limit=30');
+    case 'genre': return tracks(`/tracks/trending?time=month&limit=40&genre=${enc(arg)}`);
+    case 'search': return tracks(`/tracks/search?limit=30&query=${enc(arg)}`);
+    case 'foryou': return tracks(`/tracks/recommended?limit=20&genre=${enc(arg)}`);
+    case 'artist': return tracks(`/users/${enc(arg)}/tracks?sort=plays&limit=20`);
+    case 'pl': return tracks(`/playlists/${enc(arg)}/tracks`);
+    case 'radio': return radio(arg, seedOf(arg));
+    case 'user': return get(`/users/${enc(arg)}`).then(normArtist);
+    case 'related': return get(`/users/${enc(arg)}/related?limit=12`).then((d) => d.filter((u) => !u.is_deactivated).map(normArtist));
+    case 'sets': return Promise.all([
+      get(`/users/${enc(arg)}/albums?limit=20`).catch(() => []),
+      get(`/users/${enc(arg)}/playlists?limit=20`).catch(() => []),
+    ]).then(([a, p]) => [...a, ...p].filter((x) => !x.is_private && !x.is_delete).map(normSet));
+    case 'set': return get(`/playlists/${enc(arg)}`).then((d) => normSet(Array.isArray(d) ? d[0] : d));
+    case 'sets-trending': return get('/playlists/trending?limit=12').then((d) => d.filter((x) => !x.is_private).map(normSet));
+    case 'find-artists': return get(`/users/search?limit=18&query=${enc(arg)}`).then((d) => d.filter((u) => !u.is_deactivated).map(normArtist));
+    case 'find-sets': return get(`/playlists/search?limit=18&query=${enc(arg)}`).then((d) => d.filter((x) => !x.is_private).map(normSet));
+    default: return Promise.reject(new Error(`unknown list ${key}`));
+  }
+}
+
+// key -> { status: 'loading' | 'ready' | 'error', ids, value }
+const cache = new Map();
+const subs = new Set();
+export const onRemote = (fn) => subs.add(fn);
+const notify = () => subs.forEach((fn) => fn());
+
+export const peek = (key) => cache.get(key) || null;
+
+// Fetches once; call again after an error to retry.
+export async function load(key) {
+  const cur = cache.get(key);
+  if (cur?.status === 'ready') return cur;
+  if (cur?.status === 'loading') return cur.job;
+  const job = (async () => {
+    try {
+      const value = await loader(key);
+      const isIds = Array.isArray(value) && value.every((v) => typeof v === 'string');
+      cache.set(key, { status: 'ready', value, ids: isIds ? value : [] });
+    } catch (err) {
+      console.warn('Musikin: Audius request failed', key, err);
+      cache.set(key, { status: 'error', value: null, ids: [] });
+    }
+    notify();
+    return cache.get(key);
+  })();
+  cache.set(key, { status: 'loading', value: null, ids: [], job });
+  notify();
+  return job;
+}
