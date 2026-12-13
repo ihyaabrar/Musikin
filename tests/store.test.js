@@ -82,3 +82,16 @@ test('recent searches drop duplicates (any case), skip one-letter terms and keep
   ['lofi', 'jazz', 'x', 'LoFi', 'a1', 'a2', 'a3', 'a4', 'a5'].forEach(S.pushSearch);
   assert.deepEqual(S.state.recentSearches, ['a5', 'a4', 'a3', 'a2', 'a1', 'LoFi']);
 });
+
+test('clearLibrary removes the library and the saved queue but keeps settings', () => {
+  S.useAccount('clear@example.com');
+  S.update((s) => { s.theme = 'dark'; s.reduceMotion = true; s.liked = ['g:x']; s.recentSearches = ['jazz']; });
+  localStorage.setItem(S.storageKey() + ':queue', '{}');
+  S.clearLibrary();
+  const saved = JSON.parse(localStorage.getItem(S.storageKey()));
+  assert.equal(saved.theme, 'dark');
+  assert.equal(saved.reduceMotion, true);
+  assert.equal(saved.liked, undefined);
+  assert.equal(saved.recentSearches, undefined);
+  assert.equal(localStorage.getItem(S.storageKey() + ':queue'), null);
+});

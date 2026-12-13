@@ -50,8 +50,9 @@ export const listCover = (key) => {
   return plainCover(key);
 };
 
-// Drag handle for reordering. Arrow keys move the row too, so it works without a pointer.
-const grip = (list, i, title) => `<button class="icon-btn grip" data-reorder="${esc(list)}" data-index="${i}" data-key="grip-${esc(list)}-${i}" aria-label="Move ${esc(title)}. Drag, or use the up and down arrow keys.">${icon('grip')}</button>`;
+// Handle for reordering: drag it, tap it for a menu of moves, or press the arrow keys on it.
+// Keyed by position, so focus follows the row to its new place.
+const grip = (list, i, title) => `<button class="icon-btn grip" data-action="move-menu" data-reorder="${esc(list)}" data-index="${i}" data-key="grip-${esc(list)}-${i}" aria-haspopup="dialog" aria-label="Move ${esc(title)}">${icon('grip')}</button>`;
 
 function trackRows(ids, key, { removable = false, art = !key.startsWith('c:'), reorder = false } = {}) {
   const cur = currentTrack()?.id;
@@ -61,14 +62,14 @@ function trackRows(ids, key, { removable = false, art = !key.startsWith('c:'), r
     const isCur = t.id === cur;
     const liked = isLiked(t.id);
     return `<li class="row${isCur ? ' is-current' : ''}${art ? ' has-art' : ''}">
-      <button class="row-main" data-action="play-list" data-list="${esc(key)}" data-index="${i}" data-key="row-${esc(key)}-${i}" aria-label="Play ${esc(t.title)}"${isCur ? ' aria-current="true"' : ''}>
+      <button class="row-main" data-action="play-list" data-list="${esc(key)}" data-index="${i}" data-key="row-${esc(key)}-${esc(t.id)}" aria-label="Play ${esc(t.title)}, ${esc(t.artist)}${isOffline(t.id) ? '. Saved for offline' : ''}"${isCur ? ' aria-current="true"' : ''}>
         <span class="row-num" aria-hidden="true">${isCur ? '<span class="now-glyph"><i></i><i></i><i></i></span>' : i + 1}</span>
         ${art ? `<span class="row-art" aria-hidden="true">${trackArt(t, true)}</span>` : ''}
         <span class="row-text" title="${esc(t.title)}, ${esc(t.artist)}"><span class="row-title">${esc(t.title)}</span><span class="row-sub">${isOffline(t.id) ? `<span class="saved" title="Saved for offline">${icon('saved')}<span class="sr-only">Saved for offline. </span></span>` : ''}${esc(t.artist)}</span></span>
         <span class="row-dur">${t.duration ? clock(t.duration) : ''}</span>
       </button>
-      ${reorder ? grip(key, i, t.title) : `<button class="icon-btn like${liked ? ' is-on' : ''}" data-action="like" data-id="${esc(t.id)}" data-key="like-${esc(key)}-${i}" aria-pressed="${liked}" aria-label="${liked ? 'Remove from' : 'Add to'} liked songs: ${esc(t.title)}">${icon(liked ? 'heartFill' : 'heart')}</button>
-      <button class="icon-btn" data-action="row-menu" data-id="${esc(t.id)}" data-list="${esc(key)}" data-removable="${removable}" data-key="menu-${esc(key)}-${i}" aria-label="More options for ${esc(t.title)}">${icon('more')}</button>`}
+      ${reorder ? grip(key, i, t.title) : `<button class="icon-btn like${liked ? ' is-on' : ''}" data-action="like" data-id="${esc(t.id)}" data-key="like-${esc(key)}-${esc(t.id)}" aria-pressed="${liked}" aria-label="Like ${esc(t.title)}">${icon(liked ? 'heartFill' : 'heart')}</button>
+      <button class="icon-btn" data-action="row-menu" data-id="${esc(t.id)}" data-list="${esc(key)}" data-removable="${removable}" data-key="menu-${esc(key)}-${esc(t.id)}" aria-label="More options for ${esc(t.title)}">${icon('more')}</button>`}
     </li>`;
   }).join('')}</ol>`;
 }
@@ -159,7 +160,7 @@ export function home() {
   const recent = listIds('recent').slice(0, 6);
   const pls = state.playlists;
   return `
-  <header class="page-head"><h1 class="display">${greeting()}</h1></header>
+  <header class="page-head"><h1 class="display"><span class="sr-only">Home. </span>${greeting()}</h1></header>
   ${featureAudius() ?? `<section class="feature" aria-labelledby="feat-title">
     <a class="feature-art" href="#/c/${f.id}" tabindex="-1" aria-hidden="true">${cover('c:' + f.id)}</a>
     <div class="feature-text">
@@ -177,7 +178,7 @@ export function home() {
     ${recent.length
       ? `<div class="recent">${recent.map((id, i) => {
         const t = getTrack(id);
-        return `<button class="recent-item" data-action="play-list" data-list="recent" data-index="${i}" data-key="recent-${i}"><span class="recent-art">${trackArt(t, true)}</span><span class="recent-text" title="${esc(t.title)}, ${esc(t.artist)}"><span class="row-title">${esc(t.title)}</span><span class="row-sub">${esc(t.artist)}</span></span></button>`;
+        return `<button class="recent-item" data-action="play-list" data-list="recent" data-index="${i}" data-key="recent-${esc(id)}"><span class="recent-art">${trackArt(t, true)}</span><span class="recent-text" title="${esc(t.title)}, ${esc(t.artist)}"><span class="row-title">${esc(t.title)}</span><span class="row-sub">${esc(t.artist)}</span></span></button>`;
       }).join('')}</div>`
       : empty('Nothing played yet', 'Tracks you play show up here, so you can pick up where you left off.')}
   </section>
@@ -242,7 +243,7 @@ function audiusResults(q, tab) {
       : remoteBlock(key, (ids) => trackRows(ids, 'au:' + key), { auto: false });
   return `<div class="section-row section-gap"><h2 class="section-h">From Audius</h2></div>
     <div class="tabs-inline" role="tablist" aria-label="Audius results">${SEARCH_TABS.map(([v, l]) => `<button role="tab" class="chip" data-action="search-tab" data-tab="${v}" data-key="stab-${v}" aria-selected="${tab === v}" aria-controls="audius-panel" tabindex="${tab === v ? 0 : -1}">${l}</button>`).join('')}</div>
-    <div id="audius-panel" role="tabpanel" aria-live="polite">${body}</div>`;
+    <div id="audius-panel" role="tabpanel">${body}</div>`;
 }
 
 export function searchResults(query, tab = 'tracks') {
@@ -380,7 +381,7 @@ export function remoteList(key) {
 }
 
 const retryBtn = (key) => `<button class="btn" data-action="retry" data-list="${esc(key)}" data-key="retry-${esc(key)}">Try again</button>`;
-const saveBtn = (kind, id, on) => `<button class="btn${on ? ' is-on' : ''}" data-action="save" data-kind="${kind}" data-id="${esc(id)}" data-key="save-${kind}" aria-pressed="${on}">${icon(on ? 'heartFill' : 'heart')}${on ? 'Saved' : 'Save'}</button>`;
+const saveBtn = (kind, id, on) => `<button class="btn${on ? ' is-on' : ''}" data-action="save" data-kind="${kind}" data-id="${esc(id)}" data-key="save-${kind}" aria-pressed="${on}">${icon(on ? 'check' : 'plus')}${on ? 'Saved' : 'Save'}</button>`;
 // Icon only, so it sits in the same row as Play, Shuffle and Save on a phone.
 const audiusLink = (url) => `<a class="icon-btn" href="${esc(url)}" target="_blank" rel="noopener" aria-label="Open on Audius" title="Open on Audius">${icon('external')}</a>`;
 const fmtCount = (n) => new Intl.NumberFormat([], { notation: 'compact' }).format(n);
@@ -518,7 +519,8 @@ export function settings({ email, since }) {
 
   ${group('look', `
     <div class="set-row set-row-wrap">${setText('Theme', 'Match device follows your phone.')}<fieldset class="radios"><legend class="sr-only">Theme</legend>${opt('system', 'Match device')}${opt('light', 'Light')}${opt('dark', 'Dark')}</fieldset></div>
-    ${sw('reduceMotion', 'Reduce motion', 'Turns off slides and pops. Musikin also follows your device setting.')}`)}
+    ${sw('reduceMotion', 'Reduce motion', 'Turns off slides and pops. Musikin also follows your device setting.')}
+    ${sw('haptics', 'Vibrate on taps', 'A short buzz when you like a track, long-press a row or drop a moved track.')}`)}
 
   ${group('play', `
     ${fieldRow('Playback speed', 'Applies to every track.', `<select data-setting="speed" data-key="set-speed">${SPEEDS.map((v) => `<option value="${v}"${state.speed === v ? ' selected' : ''}>${v}x</option>`).join('')}</select>`)}
@@ -541,12 +543,12 @@ export function settings({ email, since }) {
   'Your library lives only on this phone. A backup keeps it safe if you clear the app data or move to another phone. Device files and downloads are not in the backup.')}
 
   ${group('danger', `
-    ${actionRow('clear-data', 'trash', 'Clear my library', 'Deletes likes, playlists, history and imported files. Your account stays.', { danger: true })}
+    ${actionRow('clear-data', 'trash', 'Clear my library', 'Deletes likes, playlists, saved items, history, downloads and imported files. Settings and account stay.', { danger: true })}
     ${actionRow('delete-account', 'trash', 'Delete account', 'Removes this account and everything in it from this device.', { danger: true })}`,
   'These cannot be undone. Save a backup first if you may want your library back.')}
 
   ${group('about', `
-    <div class="set-row">${setText('Version', 'Musikin 0.5.0 for Android')}</div>
+    <div class="set-row">${setText('Version', 'Musikin 0.5.1 for Android')}</div>
     <a class="set-row set-action" href="https://audius.co" target="_blank" rel="noopener"><span class="set-ic">${icon('wave')}</span>${setText('Music from Audius', 'An open platform where artists publish their own music. Musikin is not affiliated with Audius.')}${icon('external', 'set-chev')}</a>
     <div class="set-row">${setText('Collections', 'Composed by a small synthesiser inside the app and rendered on your device the first time you play them.')}</div>
     <div class="set-row">${setText('Type', 'Fraunces and Hanken Grotesk, both open licence.')}</div>`)}
@@ -577,7 +579,7 @@ export function nowPlaying() {
         <h2 class="np-title" id="np-title">${esc(t.title)}</h2>
         <p class="muted">${sub}</p>
       </div>
-      <button class="icon-btn like${liked ? ' is-on' : ''}" data-action="like" data-id="${esc(t.id)}" data-key="np-like" aria-pressed="${liked}" aria-label="${liked ? 'Remove from' : 'Add to'} liked songs">${icon(liked ? 'heartFill' : 'heart')}</button>
+      <button class="icon-btn like${liked ? ' is-on' : ''}" data-action="like" data-id="${esc(t.id)}" data-key="np-like" aria-pressed="${liked}" aria-label="Like">${icon(liked ? 'heartFill' : 'heart')}</button>
       <button class="icon-btn" data-action="row-menu" data-id="${esc(t.id)}" data-list="" data-removable="false" data-key="np-more" aria-label="More options for ${esc(t.title)}">${icon('more')}</button>
     </div>
     <div class="seek">

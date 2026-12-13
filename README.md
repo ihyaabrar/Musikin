@@ -40,7 +40,7 @@
 - Keeps playing with the screen off, with controls on the lock screen and in the notification.
 - The back button closes the open sheet first, then goes back a page; on Home it sends Musikin to the background and the music keeps playing.
 - Long-press any track for its menu. Swipe the player or a sheet down to close it.
-- Haptic ticks on like, play and drop, the system share sheet, and Audius pages in a Custom Tab.
+- Haptic ticks on like, long-press and drop (Settings can turn them off), the system share sheet, and Audius pages in a Custom Tab.
 - Edge to edge under the status bar, with bar icons that follow the app theme, and text that follows the system font size.
 
 ## Design

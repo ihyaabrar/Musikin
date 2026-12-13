@@ -106,7 +106,7 @@ artwork off or unreadable, the generated cover's colour is used.
   a track row for its menu. Bottom sheets have a grab handle; the player and
   sheets close with a swipe down or the back button. Messages are snackbars
   above the mini player.
-- Haptics: a light tick on like and play, a firmer one on long-press and drop.
+- Haptics: a light tick on like, a firmer one on long-press and drop. None on play, and a Settings switch turns them off.
 
 ## Motion
 

@@ -22,12 +22,12 @@ export function authScreen(mode = 'in', email = '') {
           <input name="email" type="email" autocomplete="email" inputmode="email" value="${esc(email)}" aria-describedby="err-email" required>
         </label>
         <p class="field-error" id="err-email" hidden></p>
-        <label class="field"><span>Password</span>
+        <div class="field"><label class="field-label" for="auth-password">Password</label>
           <span class="pw">
-            <input name="password" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" aria-describedby="err-password${up ? ' pw-hint' : ''}" required minlength="${MIN_PASSWORD}">
+            <input id="auth-password" name="password" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" aria-describedby="err-password${up ? ' pw-hint' : ''}" required minlength="${MIN_PASSWORD}">
             <button type="button" class="icon-btn pw-toggle" data-pw-toggle aria-label="Show password" aria-pressed="false">${icon('eye')}</button>
           </span>
-        </label>
+        </div>
         ${up ? `<p class="field-hint" id="pw-hint">At least ${MIN_PASSWORD} characters.</p>` : ''}
         <p class="field-error" id="err-password" hidden></p>
         <button class="btn btn-solid btn-block" type="submit">${up ? 'Create account' : 'Sign in'}</button>

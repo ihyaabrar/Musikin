@@ -6,8 +6,10 @@ const DEFAULTS = {
   liked: [], playlists: [], recent: [], imports: [], remote: {}, offline: {},
   savedArtists: [], savedSets: [], // snapshots of Audius artists and playlists, newest first
   recentSearches: [], librarySort: 'recent',
-  theme: 'system', volume: 0.9, speed: 1, reduceMotion: false, artwork: true, homeAudius: true, autoRadio: true,
+  theme: 'system', volume: 0.9, speed: 1, reduceMotion: false, artwork: true, homeAudius: true, autoRadio: true, haptics: true,
 };
+// Settings, not library: Clear my library keeps them.
+const PREFS = ['theme', 'volume', 'speed', 'reduceMotion', 'artwork', 'homeAudius', 'autoRadio', 'haptics', 'librarySort'];
 
 // Each account has its own library under its own key. No account: nothing is saved.
 let key = null;
@@ -27,7 +29,16 @@ export function useAccount(email, { adoptLegacy = false } = {}) {
 }
 
 export function clearAccountData() {
-  if (key) localStorage.removeItem(key);
+  if (!key) return;
+  localStorage.removeItem(key);
+  localStorage.removeItem(key + ':queue');
+}
+
+// Clear my library: everything the user collected goes, their settings stay.
+export function clearLibrary() {
+  if (!key) return;
+  localStorage.setItem(key, JSON.stringify(Object.fromEntries(PREFS.map((k) => [k, state[k]]))));
+  localStorage.removeItem(key + ':queue');
 }
 const subs = new Set();
 

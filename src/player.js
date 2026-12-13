@@ -3,7 +3,7 @@ import { renderTrack } from './synth.js';
 import { getBlob, getOffline, removeOffline } from './files.js';
 import { streamUrl } from './audius.js';
 import { MediaSession } from '@capgo/capacitor-media-session';
-import { getTrack, pushRecent, state, update } from './store.js';
+import { getTrack, pushRecent, state, update, storageKey } from './store.js';
 
 const audio = new Audio();
 audio.preload = 'auto';
@@ -73,8 +73,11 @@ function unlock() {
 }
 
 let loadToken = 0;
+let resume = null; // { id, at }: where a queue restored after a restart left off
 async function loadCurrent(autoplay = true) {
   const id = Q.current(player.queue);
+  const at = resume?.id === id ? resume.at : 0;
+  resume = null;
   const track = getTrack(id);
   const token = ++loadToken;
   if (!track) {
@@ -94,6 +97,7 @@ async function loadCurrent(autoplay = true) {
     const url = await urlFor(track);
     if (token !== loadToken) return;
     audio.src = url;
+    if (at) audio.currentTime = at;
     if (autoplay) await audio.play();
     else player.status = 'paused';
     pushRecent(track.id);
@@ -213,6 +217,13 @@ export function moveInQueue(from, to) {
   emit('queue');
 }
 
+// Undo for a removal: puts an earlier queue back if the same track is still playing.
+export function restoreUpcoming(q) {
+  if (Q.current(q) !== Q.current(player.queue)) return;
+  player.queue = q;
+  emit('queue');
+}
+
 export function clearQueue() {
   player.queue = Q.clearUpcoming(player.queue);
   emit('queue');
@@ -306,6 +317,34 @@ async function continueWith(ended = true) {
 }
 
 export const currentTrack = () => getTrack(Q.current(player.queue));
+
+// The queue is saved per account, so it comes back after Android ends the app in the background.
+let savedAt = 0;
+onPlayer((kind) => {
+  const k = storageKey();
+  if (!k || (kind === 'time' && Date.now() - savedAt < 5000)) return;
+  savedAt = Date.now();
+  const { list, original, pos, shuffle, repeat } = player.queue;
+  try { localStorage.setItem(k + ':queue', JSON.stringify({ list, original, pos, shuffle, repeat, time: player.time })); } catch { /* storage full: the queue is only a convenience */ }
+});
+
+// Called once at sign-in. The restored track waits, paused, at the saved position.
+export function restoreQueue() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(storageKey() + ':queue')); } catch { /* corrupt: start empty */ }
+  const ids = (x) => (Array.isArray(x) ? x.filter((id) => typeof id === 'string') : []);
+  if (!s || !Number.isInteger(s.pos) || s.pos < 0) return;
+  const list = ids(s.list);
+  const q = Q.prune({ list, original: ids(s.original).length ? ids(s.original) : list, pos: Math.min(s.pos, list.length - 1), shuffle: !!s.shuffle,
+    repeat: ['off', 'all', 'one'].includes(s.repeat) ? s.repeat : 'off' }, (id) => !!getTrack(id));
+  if (q.pos < 0) return;
+  player.queue = q;
+  player.status = 'paused';
+  player.time = Number(s.time) || 0;
+  player.duration = currentTrack()?.duration || 0;
+  resume = { id: Q.current(q), at: player.time };
+  emit('track');
+}
 export const upcomingIds = () => Q.upcoming(player.queue);
 
 // Render a generated track ahead of time (used for today's pick) so the first tap plays at once.

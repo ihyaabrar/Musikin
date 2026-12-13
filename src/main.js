@@ -16,7 +16,7 @@ import * as P from './player.js';
 import { onRemote, load as loadRemote, peek as peekRemote, markDead, artUrl } from './audius.js';
 import * as A from './auth.js';
 import { authScreen } from './authview.js';
-import { useAccount, clearAccountData, onSaveError } from './store.js';
+import { useAccount, clearAccountData, clearLibrary, onSaveError } from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view');
@@ -40,15 +40,47 @@ function applyTheme() {
 media.addEventListener('change', applyTheme);
 applyTheme();
 
-// ---------- toast ----------
+// ---------- toast and announcements ----------
+// A modal dialog makes everything outside it inert, so messages move into the top open dialog
+// to stay visible and be read out. The text is set a frame later so the moved region announces it.
+const topLayer = () => [...document.querySelectorAll('dialog[open]')].at(-1) || document.body;
+function speak(el, text) {
+  const host = topLayer();
+  if (el.parentElement !== host) host.append(el);
+  el.classList.toggle('in-dialog', host !== document.body);
+  requestAnimationFrame(() => { el.firstElementChild.textContent = text; });
+}
+
 let toastTimer;
-function toast(msg) {
+let toastUndo = null;
+// `undo`, when given, adds an Undo button and keeps the message up longer.
+function toast(msg, undo = null) {
   const el = $('#toast');
-  el.textContent = msg;
+  toastUndo = undo;
+  el.innerHTML = `<span></span>${undo ? '<button type="button" class="toast-btn" data-action="toast-undo">Undo</button>' : ''}`;
+  speak(el, msg);
   el.classList.add('is-on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('is-on'), 2600);
+  // Long enough to read: at least 4 s, more for long messages and for an Undo.
+  toastTimer = setTimeout(hideToast, Math.max(4000, msg.length * 70) + (undo ? 4000 : 0));
 }
+function hideToast() {
+  const el = $('#toast');
+  el.classList.remove('is-on');
+  toastUndo = null;
+  el.querySelector('.toast-btn')?.remove();
+}
+
+// Read out without showing anything: track changes, search results.
+let lastSaid = '';
+function announce(msg) {
+  if (!msg || msg === lastSaid) return;
+  lastSaid = msg;
+  speak($('#announcer'), msg);
+}
+
+// Haptics follow the Vibrate setting.
+const buzz = (strong) => { if (state.haptics) tick(strong); };
 
 // ---------- router ----------
 let searchQuery = '';
@@ -61,9 +93,32 @@ function route() {
 
 const TITLES = { '': 'Home', search: 'Search', library: 'Library', settings: 'Settings', liked: 'Liked songs', imports: 'On this device', downloads: 'Downloads' };
 
+// Focus survives a re-render: the same control by its key or, when that row is gone,
+// the row now in its place (its play button, so a second tap never hits a neighbour's heart).
+function keepFocus(root, render) {
+  const el = document.activeElement;
+  const key = root.contains(el) ? el.dataset?.key : null;
+  const li = key ? el.closest('li') : null;
+  const lists = () => [...root.querySelectorAll('ol')];
+  const at = li ? [lists().indexOf(li.parentElement), [...li.parentElement.children].indexOf(li)] : null;
+  render();
+  if (!key) return;
+  let next = root.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  if (!next && at) {
+    const rows = lists()[at[0]]?.children;
+    next = rows?.length ? rows[Math.min(at[1], rows.length - 1)].querySelector('.row-main, [data-key]') : null;
+  }
+  next?.focus({ preventScroll: true });
+}
+
 function renderView({ keepScroll = true } = {}) {
+  keepFocus(view, () => drawView(keepScroll));
+  decorate(view);
+  if (route().name === 'settings') watchSettings();
+}
+
+function drawView(keepScroll) {
   const { name, id } = route();
-  const focusKey = document.activeElement?.dataset?.key;
   const scroll = window.scrollY;
   let html;
   let title = TITLES[name];
@@ -92,9 +147,6 @@ function renderView({ keepScroll = true } = {}) {
     else a.removeAttribute('aria-current');
   });
   if (keepScroll) window.scrollTo(0, scroll);
-  if (focusKey) view.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
-  decorate(view);
-  if (name === 'settings') watchSettings();
 }
 
 const motionOk = () => !state.reduceMotion && !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -152,10 +204,16 @@ function refresh() {
 }
 
 function renderResults() {
-  const focusKey = document.activeElement?.dataset?.key;
-  $('#results').innerHTML = V.searchResults(searchQuery, searchTab);
-  if (focusKey && focusKey !== 'search-input') $('#results').querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
-  decorate($('#results'));
+  const results = $('#results');
+  keepFocus(results, () => { results.innerHTML = V.searchResults(searchQuery, searchTab); });
+  decorate(results);
+  // The results list is rebuilt on every key, so its own live region cannot announce: say the outcome here.
+  const q = searchQuery.trim().toLowerCase();
+  const l = q.length >= 2 ? peekRemote(V.searchKey(searchTab, q)) : null;
+  if (l?.status === 'ready') {
+    const n = (l.ids.length ? l.ids : l.value || []).length;
+    announce(n ? `${n} results from Audius for ${searchQuery.trim()}` : `No results from Audius for ${searchQuery.trim()}`);
+  } else if (l?.status === 'error') announce('Could not reach Audius');
 }
 
 // ---------- artwork ----------
@@ -229,15 +287,32 @@ document.addEventListener('click', (e) => {
   tapped = a ? a.querySelector('.tile-art, .lib-art') : null;
 }, true);
 
+// Back stack. The system Back is the only way back, so the app knows how each page change came about.
+let nav = 'push'; // push, back or replace
+let depth = 0; // pages Back can return to inside the app
+let lastHash = location.hash || '#/';
+const scrolls = new Map();
+const goBack = () => { nav = 'back'; history.back(); };
+const replaceRoute = (hash) => { nav = 'replace'; location.replace(hash); };
+
 window.addEventListener('hashchange', () => {
+  const how = nav;
+  nav = 'push';
+  scrolls.set(lastHash, window.scrollY);
+  lastHash = location.hash || '#/';
+  if (how === 'back') depth = Math.max(0, depth - 1);
+  else if (how === 'push') depth++;
   if (!user) return;
   // A link inside the player or a menu leads to a page: show that page, not the sheet over it.
-  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+  document.querySelectorAll('dialog[open]').forEach((d) => { d.opener = null; d.close(); });
   reorderId = null;
+  const y = how === 'back' ? scrolls.get(lastHash) || 0 : 0;
   const go = () => {
     renderView({ keepScroll: false });
-    window.scrollTo(0, 0);
-    view.focus({ preventScroll: true });
+    window.scrollTo(0, y);
+    // Land on the page title, so a screen reader says where the user is.
+    const h = view.querySelector('h1');
+    if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } else view.focus({ preventScroll: true });
   };
   const reduce = state.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const from = tapped?.isConnected ? tapped : null;
@@ -271,16 +346,18 @@ function renderMini() {
   const playing = P.player.status === 'playing';
   const art = V.trackArt(t, true);
   const sub = V.statusText() || t.artist;
-  mini.innerHTML = `
-    <button class="mini-open" data-action="open-player" aria-label="Open player, ${esc(t.title)}">
-      <span class="mini-art">${art}</span>
-      <span class="row-text"><span class="row-title">${esc(t.title)}</span><span class="row-sub${P.player.status === 'error' ? ' is-error' : ''}">${esc(sub)}</span></span>
+  keepFocus(mini, () => {
+    mini.innerHTML = `
+    <button class="mini-open" data-action="open-player" data-key="mini-open">
+      <span class="mini-art" aria-hidden="true">${art}</span>
+      <span class="row-text"><span class="sr-only">Open player. </span><span class="row-title">${esc(t.title)}</span><span class="row-sub${P.player.status === 'error' ? ' is-error' : ''}">${esc(sub)}</span></span>
     </button>
-    <button class="icon-btn hide-sm" data-action="prev" aria-label="Previous">${icon('prev')}</button>
-    <button class="play-btn play-btn-sm" data-action="toggle" aria-label="${playing ? 'Pause' : 'Play'}"${P.player.status === 'loading' ? ' aria-busy="true"' : ''}>${icon(playing ? 'pause' : 'play')}</button>
-    <button class="icon-btn" data-action="next" aria-label="Next">${icon('next')}</button>
-    <button class="icon-btn hide-sm" data-action="open-queue" aria-label="Open queue">${icon('queue')}</button>
+    <button class="icon-btn hide-sm" data-action="prev" data-key="mini-prev" aria-label="Previous">${icon('prev')}</button>
+    <button class="play-btn play-btn-sm" data-action="toggle" data-key="mini-toggle" aria-label="${playing ? 'Pause' : 'Play'}"${P.player.status === 'loading' ? ' aria-busy="true"' : ''}>${icon(playing ? 'pause' : 'play')}</button>
+    <button class="icon-btn" data-action="next" data-key="mini-next" aria-label="Next">${icon('next')}</button>
+    <button class="icon-btn hide-sm" data-action="open-queue" data-key="mini-queue" aria-label="Open queue">${icon('queue')}</button>
     <div class="mini-progress" aria-hidden="true"><span data-progress></span></div>`;
+  });
   renderTime();
   decorate(mini);
 }
@@ -306,8 +383,11 @@ function renderTime() {
 
 function renderPlayer() {
   if (dragging) { refreshLater = true; return; } // seek or volume slider in use
-  const focusKey = document.activeElement?.dataset?.key;
-  $('#np-body').innerHTML = V.nowPlaying();
+  // The status line is a live region: keep the same element across renders so changes are read out.
+  const status = $('#np-body .np-status');
+  keepFocus(npDialog, () => { $('#np-body').innerHTML = V.nowPlaying(); });
+  const fresh = $('#np-body .np-status');
+  if (status && fresh) { fresh.replaceWith(status); if (status.textContent !== fresh.textContent) status.textContent = fresh.textContent; }
   // The player takes its tint from the track: sampled artwork, or the generated cover's colour.
   const t = P.currentTrack();
   const art = t?.source === 'audius' && state.artwork ? artUrl(t.art, t.mirrors) : '';
@@ -315,14 +395,11 @@ function renderPlayer() {
   if (art) { npDialog.dataset.tintSrc = art; npDialog.dataset.tintMirrors = t.mirrors.join(' '); applyTint(npDialog); } else delete npDialog.dataset.tintSrc;
   decorate($('#np-body'));
   renderTime();
-  if (focusKey) npDialog.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
 }
 
 function renderQueue() {
   if (dragging) { refreshLater = true; return; } // a row is being dragged
-  const focusKey = document.activeElement?.dataset?.key;
-  $('#queue-body').innerHTML = V.queueView();
-  if (focusKey) queueDialog.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
+  keepFocus(queueDialog, () => { $('#queue-body').innerHTML = V.queueView(); });
 }
 
 let lastTrack = null;
@@ -340,7 +417,11 @@ P.onPlayer((kind) => {
   if (npDialog.open) renderPlayer();
   if (queueDialog.open) renderQueue();
   const cur = P.currentTrack()?.id || null;
-  if (cur !== lastTrack) { lastTrack = cur; refresh(); }
+  if (cur !== lastTrack) {
+    if (lastTrack && cur) { const t = P.currentTrack(); announce(`Playing ${t.title}, ${t.artist}`); }
+    lastTrack = cur;
+    refresh();
+  }
 });
 
 subscribe(() => { refresh(); renderMini(); });
@@ -356,11 +437,26 @@ onRemote(() => refresh());
 function openDialog(d) {
   // Bottom sheets get a grab handle (swipe down to close); menus refill their content, so check each time.
   if (d.classList.contains('sheet') && !d.querySelector(':scope > .sheet-grab')) d.insertAdjacentHTML('afterbegin', '<div class="sheet-grab" aria-hidden="true"></div>');
-  if (!d.open) d.showModal();
+  if (d.open) return;
+  const el = document.activeElement;
+  d.opener = el && el !== document.body ? { el, key: el.dataset?.key } : null;
+  d.showModal();
 }
 document.querySelectorAll('dialog').forEach((d) => {
-  // Click on the backdrop closes.
-  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  // A tap on the backdrop closes a sheet. Not a form (it would lose what was typed) or the full-screen player.
+  d.addEventListener('click', (e) => { if (e.target === d && d.classList.contains('sheet')) d.close(); });
+  d.addEventListener('close', () => {
+    // Messages shown inside this dialog go back to the page.
+    for (const el of d.querySelectorAll('#toast, #announcer')) { el.classList.remove('in-dialog'); topLayer().append(el); }
+    // Focus returns to what opened the dialog, or to its replacement if that was re-rendered meanwhile.
+    const o = d.opener;
+    d.opener = null;
+    if (!o) return;
+    requestAnimationFrame(() => {
+      const el = o.el?.isConnected ? o.el : o.key && document.querySelector(`[data-key="${CSS.escape(o.key)}"]`);
+      el?.focus({ preventScroll: true });
+    });
+  });
 });
 
 // Resolves from the form's submit (reliable everywhere); `close` only covers Escape and the backdrop.
@@ -372,8 +468,7 @@ function formDialog(dialog, html, check) {
     let done = false;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      if (e.submitter?.value !== 'ok') { finish(null); dialog.close(); return; }
+      e.preventDefault(); // Cancel is a plain button, so every submit (Save, or Enter in the field) means OK
       const v = check(form);
       if (v === undefined) return;
       finish(v);
@@ -388,14 +483,15 @@ function ask(title, value = '', submitLabel = 'Save') {
   const p = formDialog(promptDialog, `
     <form class="modal-body" novalidate>
       <h2 class="title" id="prompt-title">${esc(title)}</h2>
-      <label class="field"><span>Name</span><input name="name" maxlength="60" value="${esc(value)}" autocomplete="off" aria-describedby="prompt-error"></label>
+      <label class="field"><span>Name</span><input name="name" maxlength="60" value="${esc(value)}" autocomplete="off" enterkeyhint="done"></label>
       <p class="field-error" id="prompt-error" hidden>Give it a name first.</p>
-      <div class="actions end"><button class="btn btn-quiet" value="cancel">Cancel</button><button class="btn btn-solid" value="ok">${esc(submitLabel)}</button></div>
+      <div class="actions end"><button type="button" class="btn btn-quiet" data-action="close-dialog">Cancel</button><button class="btn btn-solid" value="ok">${esc(submitLabel)}</button></div>
     </form>`, (form) => {
     const input = form.querySelector('input');
     if (input.value.trim()) return input.value.trim();
     form.querySelector('.field-error').hidden = false;
     input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', 'prompt-error'); // only while the error shows
     input.focus();
     return undefined;
   });
@@ -406,9 +502,9 @@ function ask(title, value = '', submitLabel = 'Save') {
 function confirmAsk(title, body, okLabel) {
   return formDialog(confirmDialog, `
     <form class="modal-body">
-      <h2 class="title">${esc(title)}</h2>
-      <p class="muted">${esc(body)}</p>
-      <div class="actions end"><button class="btn btn-quiet" value="cancel" autofocus>Cancel</button><button class="btn btn-danger" value="ok">${esc(okLabel)}</button></div>
+      <h2 class="title" id="confirm-title">${esc(title)}</h2>
+      <p class="muted" id="confirm-body">${esc(body)}</p>
+      <div class="actions end"><button type="button" class="btn btn-quiet" data-action="close-dialog" autofocus>Cancel</button><button class="btn btn-danger" value="ok">${esc(okLabel)}</button></div>
     </form>`, () => true).then(Boolean);
 }
 
@@ -432,6 +528,7 @@ function openRowMenu(id, listKey, removable) {
       ${t.source === 'audius' ? `<a class="menu-item" href="${esc(t.url)}" target="_blank" rel="noopener">${icon('external')}Open on Audius</a>` : ''}
       <button class="menu-item menu-cancel" data-action="close-dialog">Cancel</button>
     </div>`;
+  menuDialog.setAttribute('aria-label', 'Track options'); // the move menu renames it
   openDialog(menuDialog);
 }
 
@@ -517,12 +614,13 @@ const actions = {
     const key = el.dataset.key;
     const scope = el.closest('dialog') || document;
     toggleLike(el.dataset.id);
-    tick();
+    buzz();
     // Confirm the tap with a single pop on the re-rendered heart.
     const fresh = scope.querySelector(`[data-key="${CSS.escape(key)}"]`);
     if (fresh?.classList.contains('is-on')) fresh.classList.add('pop');
   },
-  toggle: () => { tick(); P.toggle(); },
+  toggle: () => P.toggle(),
+  'toast-undo': () => { const fn = toastUndo; hideToast(); fn?.(); },
   next: () => P.next(),
   prev: () => P.prev(),
   shuffle: () => P.toggleShuffle(),
@@ -531,8 +629,28 @@ const actions = {
   'open-queue': () => { renderQueue(); openDialog(queueDialog); },
   'close-dialog': (el) => el.closest('dialog')?.close(),
   'queue-jump': (el) => P.jumpTo(Number(el.dataset.index)),
-  'queue-remove': (el) => P.removeFromQueue(Number(el.dataset.index)),
-  'queue-clear': () => P.clearQueue(),
+  'queue-remove': (el) => {
+    const before = P.player.queue;
+    const t = getTrack(before.list[Number(el.dataset.index)]);
+    P.removeFromQueue(Number(el.dataset.index));
+    toast(`Removed ${t?.title || 'track'} from the queue`, () => P.restoreUpcoming(before));
+  },
+  'queue-clear': () => {
+    const before = P.player.queue;
+    P.clearQueue();
+    toast('Queue cleared', () => P.restoreUpcoming(before));
+  },
+  'move-menu': (el) => { if (!dragMoved) openMoveMenu(el.dataset.reorder, Number(el.dataset.index)); },
+  'move-to': (el) => {
+    const { list } = el.dataset;
+    const from = Number(el.dataset.index);
+    const to = Number(el.dataset.to);
+    menuDialog.opener = { key: `grip-${list}-${to}` }; // focus follows the row to its new place
+    menuDialog.close();
+    buzz(true);
+    moveRow(list, from, to);
+    toast(`Moved to position ${list === 'queue' ? to - P.player.queue.pos : to + 1}`);
+  },
   'row-menu': (el) => openRowMenu(el.dataset.id, el.dataset.list, el.dataset.removable === 'true'),
   'menu-play-next': (el) => { menuDialog.close(); P.playNext(el.dataset.id); toast('Plays next'); },
   'menu-queue': (el) => { menuDialog.close(); P.addToQueue(el.dataset.id); toast('Added to queue'); },
@@ -570,8 +688,9 @@ const actions = {
   'menu-remove': (el) => {
     menuDialog.close();
     const pid = el.dataset.list.slice(2);
+    const before = getPlaylist(pid)?.trackIds.slice();
     removeFromPlaylist(pid, el.dataset.id);
-    toast(`Removed from ${getPlaylist(pid)?.name || 'playlist'}`);
+    toast(`Removed from ${getPlaylist(pid)?.name || 'playlist'}`, before && (() => update(() => { const p = getPlaylist(pid); if (p) p.trackIds = before; })));
   },
   'menu-delete-file': async (el) => {
     menuDialog.close();
@@ -613,18 +732,21 @@ const actions = {
     const p = getPlaylist(el.dataset.id);
     if (!(await confirmAsk('Delete this playlist?', `"${p.name}" will be removed. The tracks stay in Musikin.`, 'Delete playlist'))) return;
     deletePlaylist(p.id);
-    location.hash = '#/library';
+    replaceRoute('#/library'); // Back must not lead to the deleted playlist
     toast('Playlist deleted');
   },
   import: () => fileInput.click(),
   'backup-export': async () => {
     const json = JSON.stringify(exportLibrary(), null, 1);
-    const name = `musikin-backup-${new Date().toLocaleDateString('sv')}.json`; // local YYYY-MM-DD
+    const now = new Date();
+    const name = `musikin-backup-${now.toLocaleDateString('sv')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}.json`; // local time
     try {
       toast(`Backup saved to ${await saveTextFile(name, json)}`);
     } catch (err) {
       console.warn('Musikin: backup file failed', err);
-      toast('Could not save the backup. Check that the phone has free storage.');
+      toast(/permission/i.test(err?.message || '')
+        ? 'Musikin needs storage access to save the backup. Allow it when asked, then try again.'
+        : 'Could not save the backup. Check that the phone has free storage, then try again.');
     }
   },
   'backup-import': () => backupInput.click(),
@@ -643,7 +765,8 @@ const actions = {
       ? peekRemote('user:' + id)?.value || state.savedArtists.find((a) => a.id === id)
       : peekRemote('set:' + id)?.value || state.savedSets.find((p) => p.id === id);
     if (!obj) return;
-    toast(toggleSaved(kind, obj) ? 'Saved to your library' : 'Removed from your library');
+    if (toggleSaved(kind, obj)) toast('Saved to your library');
+    else toast('Removed from your library', () => toggleSaved(kind, obj));
   },
   'search-tab': (el) => {
     searchTab = el.dataset.tab;
@@ -668,9 +791,9 @@ const actions = {
     $('#q').focus();
   },
   'clear-data': async () => {
-    if (!(await confirmAsk('Clear your library?', 'Likes, playlists, history and imported files of this account will be deleted. Your account stays. This cannot be undone.', 'Clear library'))) return;
+    if (!(await confirmAsk('Clear your library?', 'Likes, playlists, saved artists and playlists, history, recent searches, downloads and imported files of this account will be deleted. Your settings and account stay. This cannot be undone.', 'Clear library'))) return;
     await removeAccountFiles();
-    clearAccountData();
+    clearLibrary();
     location.hash = '#/';
     location.reload();
   },
@@ -683,7 +806,11 @@ const actions = {
     spyHold = Date.now() + 1000;
     markSection(el.dataset.target);
   },
-  'clear-history': () => { update((s) => { s.recent = []; }); toast('Listening history cleared'); },
+  'clear-history': () => {
+    const before = state.recent.slice();
+    update((s) => { s.recent = []; });
+    toast('Listening history cleared', () => update((s) => { s.recent = before; }));
+  },
   'sign-out': async () => {
     if (!(await confirmAsk('Sign out?', 'Playback stops. Your library stays on this device for the next time you sign in.', 'Sign out'))) return;
     A.signOut();
@@ -829,17 +956,40 @@ function moveRow(list, from, to) {
 // Drag by the handle. Pointer events cover mouse, pen and touch alike.
 // shortcut: no auto-scroll while dragging, so very long lists need two drags; add it if playlists grow long.
 let rowDrag = null;
+let dragMoved = false;
+
+// Tapping the handle (or Enter on it) offers the moves as a menu, so no drag is needed.
+function openMoveMenu(list, i) {
+  const ids = list === 'queue' ? P.player.queue.list : listIds(list);
+  const first = list === 'queue' ? P.player.queue.pos + 1 : 0;
+  const last = ids.length - 1;
+  const t = getTrack(ids[i]);
+  if (!t) return;
+  const opt = (to, ic, label) => `<button class="menu-item" data-action="move-to" data-list="${esc(list)}" data-index="${i}" data-to="${to}">${ic}${label}</button>`;
+  const up = icon('down', 'flip');
+  menuDialog.innerHTML = `
+    <div class="sheet-body">
+      <div class="menu-head"><p class="row-title">${esc(t.title)}</p><p class="row-sub">Position ${i - first + 1} of ${last - first + 1}</p></div>
+      ${i > first ? opt(i - 1, up, 'Move up') + (i - 1 > first ? opt(first, up, 'Move to top') : '') : ''}
+      ${i < last ? opt(i + 1, icon('down'), 'Move down') + (i + 1 < last ? opt(last, icon('down'), 'Move to bottom') : '') : ''}
+      <button class="menu-item menu-cancel" data-action="close-dialog">Cancel</button>
+    </div>`;
+  menuDialog.setAttribute('aria-label', 'Move track');
+  openDialog(menuDialog);
+}
 document.addEventListener('pointerdown', (e) => {
   const g = e.target.closest?.('[data-reorder]');
   if (!g || e.button > 0) return;
   e.preventDefault();
   g.setPointerCapture(e.pointerId);
-  rowDrag = { g, list: g.dataset.reorder, from: Number(g.dataset.index), to: Number(g.dataset.index), ol: g.closest('ol'), mark: null };
+  rowDrag = { g, list: g.dataset.reorder, from: Number(g.dataset.index), to: Number(g.dataset.index), ol: g.closest('ol'), mark: null, y0: e.clientY };
+  dragMoved = false;
   dragging = true; // hold re-renders until the drop
   g.closest('li').classList.add('is-dragging');
 });
 document.addEventListener('pointermove', (e) => {
   if (!rowDrag) return;
+  if (Math.abs(e.clientY - rowDrag.y0) > 8) dragMoved = true; // a drag, not a tap: the click after it opens no menu
   const li = document.elementFromPoint(e.clientX, e.clientY)?.closest('li');
   const target = li?.parentElement === rowDrag.ol && li.querySelector('[data-reorder]');
   if (!target) return;
@@ -854,7 +1004,7 @@ function endRowDrag() {
   rowDrag = null;
   mark?.classList.remove('drop-before', 'drop-after');
   g.closest('li')?.classList.remove('is-dragging');
-  if (to !== from) { tick(true); moveRow(list, from, to); }
+  if (to !== from) { buzz(true); moveRow(list, from, to); }
 }
 document.addEventListener('pointerup', endRowDrag);
 document.addEventListener('pointercancel', () => { if (rowDrag) rowDrag.to = rowDrag.from; endRowDrag(); });
@@ -877,22 +1027,57 @@ document.addEventListener('keydown', (e) => {
 // ---------- Android ----------
 // Back closes the top sheet, then leaves edit mode, then goes back a page.
 // On Home the app goes to the background, so the music keeps playing.
+// From a main tab, Back goes Home, like other Android apps.
 onBack(() => {
-  const open = [...document.querySelectorAll('dialog[open]')];
-  if (open.length) { open.at(-1).close(); return true; }
+  const top = [...document.querySelectorAll('dialog[open]')].at(-1);
+  if (top) {
+    if (!top.querySelector('[type=submit]:disabled')) top.close(); // a running action (password check) finishes first
+    return true;
+  }
   if (!user) return false;
   if (reorderId) { reorderId = null; renderView(); return true; }
-  if (route().name === '') return false;
-  if (history.length > 1) history.back(); else location.hash = '#/';
+  const { name } = route();
+  if (name === '') return false;
+  if (!depth || ['search', 'library', 'settings'].includes(name)) replaceRoute('#/');
+  else goBack();
   return true;
 });
+
+// Tapping the tab you are on scrolls that page back to the top.
+document.addEventListener('click', (e) => {
+  const tab = e.target.closest?.('.tab[aria-current="page"]');
+  if (!tab || location.hash.replace(/^#\/?/, '') !== (tab.getAttribute('href') || '').replace(/^#\/?/, '')) return;
+  e.preventDefault();
+  window.scrollTo({ top: 0, behavior: motionOk() ? 'smooth' : 'auto' });
+});
+
+// While the keyboard is up, the tab bar and mini player would cover the field and the results.
+const editing = (el) => !!el?.matches?.('input:not([type=range], [type=checkbox], [type=radio], [type=file]), textarea');
+document.addEventListener('focusin', (e) => document.body.classList.toggle('typing', editing(e.target)));
+document.addEventListener('focusout', () => document.body.classList.remove('typing'));
+// The keyboard closed (the window grew back) while a field kept focus: let go of it so the bars return.
+let lastH = innerHeight;
+addEventListener('resize', () => {
+  if (innerHeight - lastH > 150 && editing(document.activeElement)) document.activeElement.blur();
+  lastH = innerHeight;
+});
+
+// The tab bar and mini player grow with large text; content and messages make room for their real height.
+const bars = new ResizeObserver(() => {
+  const root = document.documentElement.style;
+  const tabs = $('.tabs');
+  root.setProperty('--tab-h', `${tabs.offsetHeight - parseFloat(getComputedStyle(tabs).paddingBottom)}px`);
+  if (!mini.hidden) root.setProperty('--mini-h', `${mini.offsetHeight}px`);
+});
+bars.observe($('.tabs'));
+bars.observe(mini);
 
 // Long-press a track row for its menu. The WebView's own menu and text selection never show.
 document.addEventListener('contextmenu', (e) => {
   if (e.target.closest?.('input, textarea')) return;
   e.preventDefault();
   const more = e.target.closest?.('.row')?.querySelector('[data-action=row-menu]');
-  if (more) { tick(true); more.click(); }
+  if (more) { buzz(true); more.click(); }
 });
 
 // Links to web pages (Audius) open in a Custom Tab over the app.
@@ -997,6 +1182,7 @@ function startApp(email, opts = {}) {
   appRoot.hidden = false;
   applyTheme();
   P.applyPrefs();
+  P.restoreQueue();
   renderView({ keepScroll: false });
   enterPage();
   renderMini();
