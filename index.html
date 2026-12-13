@@ -2,30 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f2f5fa">
-  <link rel="icon" type="image/svg+xml" href="/icon.svg">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <meta name="description" content="Musikin: a calm music player with generated collections and your own files.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
   <title>Musikin</title>
 </head>
 <body>
-  <a class="skip" href="#view">Skip to content</a>
   <div id="auth" hidden></div>
   <div class="app" hidden>
-    <nav class="rail" aria-label="Main">
-      <a class="brand" href="#/">Musikin</a>
-      <a class="rail-link" href="#/" data-nav="">
-        <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 10.6 12 3l9 7.6V20a1 1 0 0 1-1 1h-5.2v-6.2H9.2V21H4a1 1 0 0 1-1-1Z"/></svg>Home</a>
-      <a class="rail-link" href="#/search" data-nav="search">
-        <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="m15.2 15.2 5.3 5.3" stroke="currentColor" stroke-width="2.8" stroke-linecap="square"/></svg>Search</a>
-      <a class="rail-link" href="#/library" data-nav="library">
-        <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3.5" y="4" width="3.6" height="16" rx=".8"/><rect x="9.2" y="4" width="3.6" height="16" rx=".8"/><path d="m14.6 5.2 3.4-1 3.6 15.3-3.4.9Z"/></svg>Library</a>
-      <a class="rail-link" href="#/settings" data-nav="settings">
-        <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="5.6" width="18" height="2.4" rx="1"/><rect x="3" y="15.8" width="18" height="2.4" rx="1"/><circle cx="8.5" cy="6.8" r="3.2"/><circle cx="15.5" cy="17" r="3.2"/></svg>Settings</a>
-      <div class="rail-lib" id="rail-lib"></div>
-    </nav>
-
     <p class="offline-bar" id="offline" role="status" hidden>You are offline. Downloads, your files and the generated collections still play.</p>
     <main id="view" tabindex="-1"></main>
 

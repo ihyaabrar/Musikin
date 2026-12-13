@@ -115,14 +115,12 @@ function setTile(p) {
   return `<a class="tile" href="#/ap/${esc(p.id)}" data-vt="art"><span class="tile-art">${setArt(p)}</span><span class="tile-title">${esc(p.name)}</span><span class="tile-sub">${setKind(p)}${p.owner ? `, ${esc(p.owner)}` : ''}</span></a>`;
 }
 
-// A horizontal shelf with scroll buttons for mouse users; touch and keyboard scroll it natively.
+// A horizontal shelf, swiped sideways.
 let shelfN = 0;
 function scroller(label, items) {
   const id = `shelf-${++shelfN}`;
   return `<div class="scroller">
     <div class="shelf shelf-x" id="${id}" role="list" aria-label="${esc(label)}">${items.map((h) => `<div role="listitem">${h}</div>`).join('')}</div>
-    <button class="icon-btn shelf-btn prev" data-action="shelf" data-target="${id}" data-dir="-1" aria-label="Scroll ${esc(label)} back" tabindex="-1">${icon('back')}</button>
-    <button class="icon-btn shelf-btn next" data-action="shelf" data-target="${id}" data-dir="1" aria-label="Scroll ${esc(label)} forward" tabindex="-1">${icon('back')}</button>
   </div>`;
 }
 
@@ -519,15 +517,14 @@ export function settings({ email, since }) {
     ${actionRow('sign-out', 'signout', 'Sign out', 'Your library stays on this device for next time.')}`)}
 
   ${group('look', `
-    <div class="set-row set-row-wrap">${setText('Theme', 'Match device follows your phone or computer.')}<fieldset class="radios"><legend class="sr-only">Theme</legend>${opt('system', 'Match device')}${opt('light', 'Light')}${opt('dark', 'Dark')}</fieldset></div>
+    <div class="set-row set-row-wrap">${setText('Theme', 'Match device follows your phone.')}<fieldset class="radios"><legend class="sr-only">Theme</legend>${opt('system', 'Match device')}${opt('light', 'Light')}${opt('dark', 'Dark')}</fieldset></div>
     ${sw('reduceMotion', 'Reduce motion', 'Turns off slides and pops. Musikin also follows your device setting.')}`)}
 
   ${group('play', `
     ${fieldRow('Playback speed', 'Applies to every track.', `<select data-setting="speed" data-key="set-speed">${SPEEDS.map((v) => `<option value="${v}"${state.speed === v ? ' selected' : ''}>${v}x</option>`).join('')}</select>`)}
     <label class="set-row">${setText('Sleep timer', `<span data-sleep-text>${sleepText()}</span>`)}<select data-setting="sleep" data-key="set-sleep">${SLEEPS.map(([v, l]) => `<option value="${v}"${String(v) === sleepVal ? ' selected' : ''}>${l}</option>`).join('')}${sleepVal === 'on' ? '<option value="on" selected hidden>Running</option>' : ''}</select></label>
     ${fieldRow('Volume', 'Your device volume still applies on top.', `<input type="range" min="0" max="1" step="0.05" value="${state.volume}" data-volume data-key="set-volume" aria-label="Volume">`)}
-    ${sw('autoRadio', 'Keep playing similar tracks', 'When an Audius list ends, Musikin continues with similar tracks from Audius.')}
-    <div class="set-row kbd-row">${setText('Keyboard shortcuts', '<kbd>Space</kbd> play or pause, <kbd>Left</kbd> and <kbd>Right</kbd> skip 10 seconds, <kbd>Shift</kbd> with an arrow for the previous or next track.')}</div>`)}
+    ${sw('autoRadio', 'Keep playing similar tracks', 'When an Audius list ends, Musikin continues with similar tracks from Audius.')}`)}
 
   ${group('net', `
     ${sw('homeAudius', 'Show Audius on Home', 'Trending tracks and playlists on Home stream from the internet.')}
@@ -541,7 +538,7 @@ export function settings({ email, since }) {
     ${actionRow('clear-history', 'close', 'Clear listening history', plural(state.recent.length, 'track') + ' in Jump back in', { disabled: !state.recent.length })}
     ${actionRow('clear-downloads', 'trash', 'Remove all downloads', `${plural(dl.length, 'track')}, ${mb(dl.reduce((n, o) => n + o.size, 0))}. They can be saved again when online.`, { disabled: !dl.length })}
     <div class="set-row">${setText('Files on this device', `${plural(state.imports.length, 'file')}, ${mb(fileBytes)}. Manage them in Library.`)}</div>`,
-  'Your library lives only in this browser. A backup keeps it safe if you clear the browser or move to another device. Device files and downloads are not in the backup.')}
+  'Your library lives only on this phone. A backup keeps it safe if you clear the app data or move to another phone. Device files and downloads are not in the backup.')}
 
   ${group('danger', `
     ${actionRow('clear-data', 'trash', 'Clear my library', 'Deletes likes, playlists, history and imported files. Your account stays.', { danger: true })}
@@ -549,7 +546,7 @@ export function settings({ email, since }) {
   'These cannot be undone. Save a backup first if you may want your library back.')}
 
   ${group('about', `
-    <div class="set-row">${setText('Version', 'Musikin 0.4.0')}</div>
+    <div class="set-row">${setText('Version', 'Musikin 0.5.0 for Android')}</div>
     <a class="set-row set-action" href="https://audius.co" target="_blank" rel="noopener"><span class="set-ic">${icon('wave')}</span>${setText('Music from Audius', 'An open platform where artists publish their own music. Musikin is not affiliated with Audius.')}${icon('external', 'set-chev')}</a>
     <div class="set-row">${setText('Collections', 'Composed by a small synthesiser inside the app and rendered on your device the first time you play them.')}</div>
     <div class="set-row">${setText('Type', 'Fraunces and Hanken Grotesk, both open licence.')}</div>`)}
@@ -598,7 +595,6 @@ export function nowPlaying() {
     <div class="np-foot">
       <button class="btn btn-quiet" data-action="open-queue" data-key="np-queue">${icon('queue')}Queue</button>
       ${playerOptions()}
-      <label class="volume">${icon('volume')}<span class="sr-only">Volume</span><input type="range" min="0" max="1" step="0.05" value="${state.volume}" data-volume data-key="np-volume"></label>
     </div>
   </div>
   <aside class="np-side" aria-label="Up next and more">
@@ -672,18 +668,4 @@ export function queueView() {
     const r = getTrack(id);
     return `<li class="row">${grip('queue', i, r.title)}<button class="row-main" data-action="queue-jump" data-index="${i}" data-key="q-row-${i}" aria-label="Play ${esc(r.title)} now"><span class="row-num" aria-hidden="true">${j + 1}</span><span class="row-text"><span class="row-title">${esc(r.title)}</span><span class="row-sub">${esc(r.artist)}</span></span><span class="row-dur">${clock(r.duration)}</span></button><button class="icon-btn" data-action="queue-remove" data-index="${i}" data-key="q-rm-${i}" aria-label="Remove ${esc(r.title)} from queue">${icon('close')}</button></li>`;
   }).join('')}</ol>` : empty('Nothing next', q.repeat === 'all' ? 'Repeat is on, so the list starts again.' : 'Playback stops after this track.')}`;
-}
-
-// Desktop sidebar: the library one click away from any page. `here` is the current hash.
-export function railLibrary(here) {
-  const link = (href, art, title) => `<a class="rail-item" href="${href}"${href === here ? ' aria-current="page"' : ''}><span class="rail-art">${art}</span><span class="rail-name">${esc(title)}</span></a>`;
-  return `<h2 class="rail-h">Your library</h2>
-    <div class="rail-list">
-      ${link('#/liked', listCover('liked'), 'Liked songs')}
-      ${link('#/downloads', listCover('downloads'), 'Downloads')}
-      ${state.playlists.map((p) => link(`#/p/${p.id}`, listCover('p:' + p.id), p.name)).join('')}
-      ${state.savedSets.map((p) => link(`#/ap/${esc(p.id)}`, setArt(p), p.name)).join('')}
-      ${state.savedArtists.map((a) => link(`#/artist/${esc(a.id)}`, `<span class="round">${artistArt(a)}</span>`, a.name)).join('')}
-    </div>
-    <button class="rail-item rail-new" data-action="new-playlist" data-key="rail-new">${icon('plus')}New playlist</button>`;
 }

@@ -21,9 +21,4 @@ await png(fg, 'assets/icon-foreground.png', 1024);
 await png(bgOnly, 'assets/icon-background.png', 1024);
 await png(splash('#f2f5fa'), 'assets/splash.png', 2732);
 await png(splash('#0a1120'), 'assets/splash-dark.png', 2732);
-await png(svg(markPaths()), 'public/apple-touch-icon.png', 180);
-await png(svg(markPaths()), 'public/pwa-192.png', 192);
-await png(svg(markPaths()), 'public/pwa-512.png', 512);
-// Maskable: full-bleed blue with the mark inside the safe circle.
-await png(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#1c56c9"/><g transform="translate(256 256) scale(0.7) translate(-256 -256)">${markPaths()}</g></svg>`, 'public/pwa-maskable-512.png', 512);
 console.log('icons written');

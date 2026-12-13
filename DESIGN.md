@@ -40,7 +40,7 @@ Contrast verified with `replica/design/tokens.json` and `tokens.dark.json`.
 Mark: three concentric groove arcs open to the upper right around a solid
 dot, on a cobalt rounded square. It is the cover motif reduced to one shape:
 a record groove and a sound wave at once. Wordmark: "Musikin" in Fraunces.
-Used as the app icon, favicon, sign-in screen and the rail header.
+Used as the launcher icon, splash screen and sign-in screen.
 
 ## Typography
 
@@ -80,19 +80,19 @@ artwork off or unreadable, the generated cover's colour is used.
 
 ## Layout
 
-- Mobile: bottom tab bar (Home, Search, Library), mini player above it.
-- Desktop (>= 900px): left rail with the same three destinations plus
-  Settings, content column max 1080px.
-- Shelves of our own collections wrap on desktop; Audius shelves (playlists,
-  albums, similar artists) always scroll sideways, with arrow buttons for
-  mouse users only.
+- Android only, phones first, tablets get the same layout with a content
+  column max 1080px.
+- Bottom navigation bar (Home, Search, Library, Settings) in the Material
+  pattern: a soft accent pill behind the current tab's icon. Mini player above it.
+- Edge to edge: the page runs under the status bar, with a strip in the page
+  colour so text never scrolls under the clock. Bar icons follow the app theme.
+- Shelves of our own collections wrap on wide screens; Audius shelves
+  (playlists, albums, similar artists) always scroll sideways.
 - Track lists are rows with hairline separators, not cards. Rows show a 40px
   cover except inside a collection, where every cover would be the same.
-- Full player on wide screens (>= 1000px): the player on the left, and on the
+- Full player on tablets in landscape (>= 1000px): the player on the left, and on the
   right Up next, More like this and About the artist. One column on phones.
 - Loading: skeletons in the shape of the rows or tiles that are coming.
-- Desktop rail, lower part: "Your library" (liked, downloads, playlists, saved
-  Audius items) so any list is one click away; it scrolls on its own.
 - Settings: grouped by category (Account, Appearance, Playback, Audius and data,
   Library and backup, Delete data, About). Each group is an icon plus a serif
   title over hairline rows: what it is on the left, the control on the right.
@@ -100,7 +100,13 @@ artwork off or unreadable, the generated cover's colour is used.
   the settings from 1100px. Destructive rows are in the danger colour, together
   in their own group.
 - Reordering: a grip handle on queue rows, and on playlist rows in Edit order
-  mode (like and More hide there). Drag it, or use the arrow keys on it.
+  mode (like and More hide there). Drag it; arrow keys still work for hardware
+  keyboards and switch access.
+- Touch: press states instead of hover (hover sticks after a tap). Long-press
+  a track row for its menu. Bottom sheets have a grab handle; the player and
+  sheets close with a swipe down or the back button. Messages are snackbars
+  above the mini player.
+- Haptics: a light tick on like and play, a firmer one on long-press and drop.
 
 ## Motion
 

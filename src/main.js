@@ -11,12 +11,11 @@ import {
   exportLibrary, mergeLibrary, BackupError, movePlaylistTrack, pushSearch,
 } from './store.js';
 import { importFiles, deleteImport, saveOffline, removeOffline, removeAllOffline, downloading, StorageFullError, loadOfflineArt } from './files.js';
-import { Capacitor } from '@capacitor/core';
+import { setBars, tick, onBack, share, openUrl, saveTextFile } from './native.js';
 import * as P from './player.js';
 import { onRemote, load as loadRemote, peek as peekRemote, markDead, artUrl } from './audius.js';
 import * as A from './auth.js';
 import { authScreen } from './authview.js';
-import { logoSvg } from './brand.js';
 import { useAccount, clearAccountData, onSaveError } from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -36,7 +35,7 @@ function applyTheme() {
   const t = state.theme === 'system' ? (media.matches ? 'dark' : 'light') : state.theme;
   document.documentElement.dataset.theme = t;
   document.documentElement.dataset.motion = state.reduceMotion ? 'reduce' : 'full';
-  $('meta[name="theme-color"]').content = t === 'dark' ? '#0a1120' : '#f2f5fa';
+  setBars(t);
 }
 media.addEventListener('change', applyTheme);
 applyTheme();
@@ -95,7 +94,6 @@ function renderView({ keepScroll = true } = {}) {
   if (keepScroll) window.scrollTo(0, scroll);
   if (focusKey) view.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   decorate(view);
-  renderRail();
   if (name === 'settings') watchSettings();
 }
 
@@ -124,17 +122,6 @@ function watchSettings() {
   view.querySelectorAll('.set').forEach((sec) => setSpy.observe(sec));
 }
 
-// The desktop sidebar's library list (the rail is hidden on phones, where Library is a tab).
-const railLib = $('#rail-lib');
-function renderRail() {
-  if (!matchMedia('(min-width: 900px)').matches) return;
-  const keep = document.activeElement?.closest?.('#rail-lib') ? document.activeElement.getAttribute('href') : null;
-  railLib.innerHTML = V.railLibrary(location.hash || '#/');
-  if (keep) railLib.querySelector(`[href="${CSS.escape(keep)}"]`)?.focus({ preventScroll: true });
-  decorate(railLib);
-}
-matchMedia('(min-width: 900px)').addEventListener('change', () => { if (user) renderRail(); });
-
 // After any render: retry dead artwork hosts, and tint headers from their artwork.
 function decorate(root) {
   // Images from pages that are gone stop being watched, so a long session does not pile them up.
@@ -159,7 +146,7 @@ function endDrag() {
 
 function refresh() {
   if (dragging) { refreshLater = true; return; }
-  if (route().name === 'search') { renderResults(); renderRail(); } else renderView();
+  if (route().name === 'search') renderResults(); else renderView();
   if (npDialog.open) renderPlayer();
   if (queueDialog.open) renderQueue();
 }
@@ -367,6 +354,8 @@ onRemote(() => refresh());
 
 // ---------- dialogs ----------
 function openDialog(d) {
+  // Bottom sheets get a grab handle (swipe down to close); menus refill their content, so check each time.
+  if (d.classList.contains('sheet') && !d.querySelector(':scope > .sheet-grab')) d.insertAdjacentHTML('afterbegin', '<div class="sheet-grab" aria-hidden="true"></div>');
   if (!d.open) d.showModal();
 }
 document.querySelectorAll('dialog').forEach((d) => {
@@ -528,11 +517,12 @@ const actions = {
     const key = el.dataset.key;
     const scope = el.closest('dialog') || document;
     toggleLike(el.dataset.id);
+    tick();
     // Confirm the tap with a single pop on the re-rendered heart.
     const fresh = scope.querySelector(`[data-key="${CSS.escape(key)}"]`);
     if (fresh?.classList.contains('is-on')) fresh.classList.add('pop');
   },
-  toggle: () => P.toggle(),
+  toggle: () => { tick(); P.toggle(); },
   next: () => P.next(),
   prev: () => P.prev(),
   shuffle: () => P.toggleShuffle(),
@@ -562,16 +552,10 @@ const actions = {
     }
     refresh();
   },
-  // The share sheet where there is one (phones), otherwise the link goes to the clipboard.
   'menu-share': async (el) => {
     menuDialog.close();
     const t = getTrack(el.dataset.id);
-    const data = { title: t.title, text: `${t.title} by ${t.artist}`, url: t.url };
-    if (navigator.share) {
-      try { await navigator.share(data); return; } catch (err) { if (err?.name === 'AbortError') return; } // closed by the user
-    }
-    try { await navigator.clipboard.writeText(t.url); toast('Link copied'); }
-    catch { toast('Could not share this track on this device.'); }
+    if (!(await share({ title: t.title, text: `${t.title} by ${t.artist}`, url: t.url }))) toast('Could not open the share sheet.');
   },
   'menu-unsave': async (el) => {
     menuDialog.close();
@@ -636,25 +620,12 @@ const actions = {
   'backup-export': async () => {
     const json = JSON.stringify(exportLibrary(), null, 1);
     const name = `musikin-backup-${new Date().toLocaleDateString('sv')}.json`; // local YYYY-MM-DD
-    // The Android WebView cannot download blob links, so the app writes the file itself.
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
-        await Filesystem.writeFile({ path: `Musikin/${name}`, data: json, directory: Directory.Documents, encoding: Encoding.UTF8, recursive: true });
-        toast(`Backup saved to Documents/Musikin/${name}`);
-      } catch (err) {
-        console.warn('Musikin: backup file failed', err);
-        try { await navigator.clipboard.writeText(json); toast('Could not save a file, so the backup was copied. Paste it into a note to keep it.'); }
-        catch { toast('Could not save the backup on this device.'); }
-      }
-      return;
+    try {
+      toast(`Backup saved to ${await saveTextFile(name, json)}`);
+    } catch (err) {
+      console.warn('Musikin: backup file failed', err);
+      toast('Could not save the backup. Check that the phone has free storage.');
     }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    toast('Backup saved to your downloads');
   },
   'backup-import': () => backupInput.click(),
   radio: async (el) => {
@@ -680,10 +651,6 @@ const actions = {
     const q = searchQuery.trim().toLowerCase();
     if (q.length >= 2) loadRemote(V.searchKey(searchTab, q));
     $('#results').querySelector(`[data-tab="${searchTab}"]`)?.focus();
-  },
-  shelf: (el) => {
-    const s = document.getElementById(el.dataset.target);
-    s?.scrollBy({ left: Number(el.dataset.dir) * s.clientWidth * 0.8, behavior: state.reduceMotion ? 'auto' : 'smooth' });
   },
   retry: (el) => loadRemote(el.dataset.list),
   'search-again': (el) => {
@@ -829,7 +796,7 @@ fileInput.addEventListener('change', async () => {
     const { added, skipped } = await importFiles(files);
     const parts = [];
     if (added) parts.push(`Added ${added} file${added === 1 ? '' : 's'}`);
-    if (skipped) parts.push(`skipped ${skipped} this browser cannot play`);
+    if (skipped) parts.push(`skipped ${skipped} this phone cannot play`);
     toast(parts.join(', ') || 'Nothing imported');
     if (added && route().name !== 'imports') location.hash = '#/imports';
   } catch (err) {
@@ -849,29 +816,6 @@ document.addEventListener('keydown', (e) => {
   const j = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
   e.preventDefault();
   tabs[j].click();
-});
-
-// Space toggles playback when focus is not on something that uses Space itself.
-document.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat) return;
-  const tag = document.activeElement?.tagName;
-  if (['INPUT', 'TEXTAREA', 'BUTTON', 'A', 'SELECT'].includes(tag)) return;
-  if (!P.currentTrack()) return;
-  e.preventDefault();
-  P.toggle();
-});
-
-// Shift+Left/Right: previous/next track. Left/Right: back or forward 10 seconds.
-// Skipped where arrows already mean something: text fields, sliders, selects, tabs, shelves, handles.
-document.addEventListener('keydown', (e) => {
-  if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
-  const el = document.activeElement;
-  if (el?.matches?.('input, textarea, select, [role=tab], [data-reorder]') || el?.closest?.('.shelf-x, #auth')) return;
-  if (!P.currentTrack()) return;
-  e.preventDefault();
-  const fwd = e.key === 'ArrowRight';
-  if (e.shiftKey) { if (fwd) P.next(); else P.prev(); return; }
-  P.seek(Math.max(0, Math.min(P.player.duration || 0, P.player.time + (fwd ? 10 : -10))));
 });
 
 // ---------- reordering (queue and playlists) ----------
@@ -910,7 +854,7 @@ function endRowDrag() {
   rowDrag = null;
   mark?.classList.remove('drop-before', 'drop-after');
   g.closest('li')?.classList.remove('is-dragging');
-  if (to !== from) moveRow(list, from, to);
+  if (to !== from) { tick(true); moveRow(list, from, to); }
 }
 document.addEventListener('pointerup', endRowDrag);
 document.addEventListener('pointercancel', () => { if (rowDrag) rowDrag.to = rowDrag.from; endRowDrag(); });
@@ -929,6 +873,64 @@ document.addEventListener('keydown', (e) => {
   setTimeout(() => scope.querySelector(`[data-key="grip-${CSS.escape(list)}-${to}"]`)?.focus());
   toast(`Moved to position ${list === 'queue' ? to - P.player.queue.pos : to + 1}`);
 });
+
+// ---------- Android ----------
+// Back closes the top sheet, then leaves edit mode, then goes back a page.
+// On Home the app goes to the background, so the music keeps playing.
+onBack(() => {
+  const open = [...document.querySelectorAll('dialog[open]')];
+  if (open.length) { open.at(-1).close(); return true; }
+  if (!user) return false;
+  if (reorderId) { reorderId = null; renderView(); return true; }
+  if (route().name === '') return false;
+  if (history.length > 1) history.back(); else location.hash = '#/';
+  return true;
+});
+
+// Long-press a track row for its menu. The WebView's own menu and text selection never show.
+document.addEventListener('contextmenu', (e) => {
+  if (e.target.closest?.('input, textarea')) return;
+  e.preventDefault();
+  const more = e.target.closest?.('.row')?.querySelector('[data-action=row-menu]');
+  if (more) { tick(true); more.click(); }
+});
+
+// Links to web pages (Audius) open in a Custom Tab over the app.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[target=_blank]');
+  if (!a) return;
+  e.preventDefault();
+  openUrl(a.href);
+});
+
+// Swipe down on the player's header or cover, or a sheet's handle, to close it.
+let swipe = null;
+document.addEventListener('pointerdown', (e) => {
+  const d = e.target.closest?.('dialog.player[open], dialog.sheet[open]');
+  if (!d || e.pointerType === 'mouse' || !e.target.closest('.player-top, .np-art, .sheet-grab, .sheet-top')) return;
+  if (e.target.closest('button, a, select, input')) return;
+  swipe = { d, y0: e.clientY, t0: e.timeStamp, dy: 0 };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!swipe) return;
+  swipe.dy = Math.max(0, e.clientY - swipe.y0);
+  swipe.d.style.transition = 'none';
+  swipe.d.style.transform = `translateY(${swipe.dy}px)`;
+});
+function endSwipe(e, cancelled) {
+  if (!swipe) return;
+  const { d, dy, t0 } = swipe;
+  swipe = null;
+  d.style.transition = '';
+  const fling = dy > 40 && dy / Math.max(1, e.timeStamp - t0) > 0.5; // px per ms
+  if (!cancelled && (dy > 120 || fling)) {
+    d.style.transform = `translateY(${dy + 80}px)`; // keeps sliding down while it fades
+    d.close();
+    setTimeout(() => { d.style.transform = ''; }, 260);
+  } else d.style.transform = '';
+}
+document.addEventListener('pointerup', (e) => endSwipe(e, false));
+document.addEventListener('pointercancel', (e) => endSwipe(e, true));
 
 // ---------- sign in ----------
 const authRoot = $('#auth');
@@ -993,7 +995,6 @@ function startApp(email, opts = {}) {
   authRoot.hidden = true;
   authRoot.innerHTML = '';
   appRoot.hidden = false;
-  $('.brand').innerHTML = `${logoSvg({ size: 30 })}<span>Musikin</span>`;
   applyTheme();
   P.applyPrefs();
   renderView({ keepScroll: false });
@@ -1015,15 +1016,6 @@ function onNetwork() {
 addEventListener('online', onNetwork);
 addEventListener('offline', onNetwork);
 onNetwork();
-
-// Installable web app: the service worker caches the app shell. Not needed inside the native app.
-// A new version waits until Musikin is next opened, so an update never cuts off a song.
-if (!Capacitor.isNativePlatform() && import.meta.env.PROD && 'serviceWorker' in navigator) {
-  import('virtual:pwa-register').then(({ registerSW }) => registerSW({
-    immediate: true,
-    onNeedRefresh: () => toast('An update is ready. It applies the next time you open Musikin.'),
-  })).catch(() => {});
-}
 
 // Saving the library failed (storage full or blocked): say so once per visit, not on every change.
 let warnedSave = false;
