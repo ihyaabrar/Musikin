@@ -47,22 +47,22 @@ test('files without a MIME type are tried when the extension is audio', () => {
 test('a backup restores into another account, checks every value, and restoring twice adds nothing', () => {
   S.useAccount('a@example.com');
   S.update((s) => {
-    s.liked = ['a:T1', 'g:calm-1', 'f:local'];
-    s.playlists = [{ id: 'p1', name: 'Road', trackIds: ['a:T1', 'g:calm-1'], createdAt: 1 }];
+    s.liked = ['a:T1', 'a:T2', 'f:local'];
+    s.playlists = [{ id: 'p1', name: 'Road', trackIds: ['a:T1', 'a:T2'], createdAt: 1 }];
     s.remote = { 'a:T1': { id: 'a:T1', title: 'One', artist: 'X', source: 'audius', url: 'https://audius.co/x/one', mirrors: ['https://m1'] } };
   });
   const backup = JSON.parse(JSON.stringify(S.exportLibrary()));
   backup.remote['a:T1'].url = 'javascript:alert(1)';
-  backup.liked.push('<img>', 42);
+  backup.liked.push('<img>', 42, 'g:calm-1'); // g: was the generated demo music, now gone
   backup.savedArtists = [{ id: 'u1', name: 'Art', art: 'data:text/html,x', mirrors: ['javascript:x', 'https://ok'] }];
 
   S.useAccount('b@example.com');
-  S.update((s) => { s.playlists = [{ id: 'p1', name: 'Mine', trackIds: ['g:night-2'], createdAt: 2 }]; });
+  S.update((s) => { s.playlists = [{ id: 'p1', name: 'Mine', trackIds: ['a:N2'], createdAt: 2 }]; });
   const n = S.mergeLibrary(backup);
   assert.deepEqual(n, { liked: 2, playlists: 0, artists: 1, sets: 0 });
-  assert.deepEqual(S.state.liked, ['a:T1', 'g:calm-1']); // device file and junk dropped
+  assert.deepEqual(S.state.liked, ['a:T1', 'a:T2']); // device file and junk dropped
   assert.equal(S.state.playlists[0].name, 'Mine'); // existing playlist kept, tracks added
-  assert.deepEqual(S.state.playlists[0].trackIds, ['g:night-2', 'a:T1', 'g:calm-1']);
+  assert.deepEqual(S.state.playlists[0].trackIds, ['a:N2', 'a:T1', 'a:T2']);
   assert.equal(S.state.remote['a:T1'].title, 'One');
   assert.equal(S.state.remote['a:T1'].url, undefined); // non-https link removed
   assert.equal(S.state.savedArtists[0].art, undefined);
@@ -85,7 +85,7 @@ test('recent searches drop duplicates (any case), skip one-letter terms and keep
 
 test('clearLibrary removes the library and the saved queue but keeps settings', () => {
   S.useAccount('clear@example.com');
-  S.update((s) => { s.theme = 'dark'; s.reduceMotion = true; s.liked = ['g:x']; s.recentSearches = ['jazz']; });
+  S.update((s) => { s.theme = 'dark'; s.reduceMotion = true; s.liked = ['a:x']; s.recentSearches = ['jazz']; });
   localStorage.setItem(S.storageKey() + ':queue', '{}');
   S.clearLibrary();
   const saved = JSON.parse(localStorage.getItem(S.storageKey()));
@@ -94,4 +94,12 @@ test('clearLibrary removes the library and the saved queue but keeps settings', 
   assert.equal(saved.liked, undefined);
   assert.equal(saved.recentSearches, undefined);
   assert.equal(localStorage.getItem(S.storageKey() + ':queue'), null);
+});
+
+test('ids of the removed generated music are dropped when a library loads', () => {
+  localStorage.setItem('musikin:v1:old@example.com', JSON.stringify({ liked: ['g:calm-1', 'a:T1'], recent: ['g:x'], playlists: [{ id: 'p1', name: 'Old', trackIds: ['g:y', 'a:T1'], createdAt: 1 }] }));
+  S.useAccount('old@example.com');
+  assert.deepEqual(S.state.liked, ['a:T1']);
+  assert.deepEqual(S.state.recent, []);
+  assert.deepEqual(S.state.playlists[0].trackIds, ['a:T1']);
 });

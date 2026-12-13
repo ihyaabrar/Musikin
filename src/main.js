@@ -1,10 +1,11 @@
-import '@fontsource-variable/fraunces';
-import '@fontsource-variable/hanken-grotesk';
+import '@fontsource/poppins/latin-400.css';
+import '@fontsource/poppins/latin-500.css';
+import '@fontsource/poppins/latin-600.css';
+import '@fontsource/poppins/latin-700.css';
 import './styles.css';
 import * as V from './views.js';
 import { icon } from './icons.js';
-import { esc, clock, tintHsl, hexTint } from './format.js';
-import { getCollection, featuredCollection } from './catalog.js';
+import { esc, clock } from './format.js';
 import {
   state, subscribe, update, getTrack, toggleLike, listIds, getPlaylist, toggleSaved,
   createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist,
@@ -14,6 +15,7 @@ import { importFiles, deleteImport, saveOffline, removeOffline, removeAllOffline
 import { setBars, tick, onBack, share, openUrl, saveTextFile } from './native.js';
 import * as P from './player.js';
 import { iaItems } from './freemusic.js';
+import { noteCover } from './covers.js';
 import { onRemote, load as loadRemote, peek as peekRemote, markDead, artUrl } from './audius.js';
 import * as A from './auth.js';
 import { authScreen } from './authview.js';
@@ -92,7 +94,7 @@ function route() {
   try { return { name, id: decodeURIComponent(id) }; } catch { return { name: '404', id: '' }; } // malformed %-escape
 }
 
-const TITLES = { '': 'Home', search: 'Search', library: 'Library', settings: 'Settings', liked: 'Liked songs', imports: 'On this device', downloads: 'Downloads' };
+const TITLES = { '': 'Home', search: 'Search', library: 'Library', settings: 'Settings', liked: 'Liked songs', imports: 'On this device', downloads: 'Downloads', recent: 'Recently played' };
 
 // Focus survives a re-render: the same control by its key or, when that row is gone,
 // the row now in its place (its play button, so a second tap never hits a neighbour's heart).
@@ -117,6 +119,10 @@ function renderView({ keepScroll = true } = {}) {
   decorate(view);
 }
 
+const MAIN_TABS = ['', 'search', 'library', 'settings'];
+const fromTab = new Map(); // page address -> the tab it was opened from
+let curTab = '';
+
 function drawView(keepScroll) {
   const { name, id } = route();
   const scroll = window.scrollY;
@@ -130,7 +136,7 @@ function drawView(keepScroll) {
     case 'liked': html = V.liked(); break;
     case 'imports': html = V.imports(); break;
     case 'downloads': html = V.downloads(); break;
-    case 'c': html = V.collection(id); title = getCollection(id)?.title; break;
+    case 'recent': html = V.recent(); break;
     case 'p': html = V.playlist(id, reorderId === id); title = getPlaylist(id)?.name; break;
     case 'a': html = V.remoteList(id); title = V.remoteTitle(id); break;
     case 'artist': html = V.artist(id); title = (peekRemote('user:' + id)?.value || state.savedArtists.find((a) => a.id === id))?.name || 'Artist'; break;
@@ -140,9 +146,13 @@ function drawView(keepScroll) {
   }
   view.innerHTML = html;
   document.title = `${title || 'Not found'} · Musikin`;
-  const section = name === 'c' || name === '' || (name === 'a' && id === 'trending') ? ''
-    : ['a', 'artist', 'ap', 'ia'].includes(name) ? 'search'
-    : ['p', 'liked', 'imports', 'downloads'].includes(name) ? 'library' : name;
+  // The tab a page was opened from stays lit (an artist opened from Home is still Home).
+  // A page opened from outside the app falls back to the tab its kind belongs to.
+  const section = MAIN_TABS.includes(name) ? name : fromTab.get(location.hash) ?? (fromTab.size ? curTab
+    : name === 'a' && id === 'trending' ? ''
+    : ['a', 'artist', 'ap', 'ia'].includes(name) ? 'search' : 'library');
+  fromTab.set(location.hash, section);
+  curTab = section;
   document.querySelectorAll('[data-nav]').forEach((a) => {
     if (a.dataset.nav === section) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -152,12 +162,19 @@ function drawView(keepScroll) {
 
 const motionOk = () => !state.reduceMotion && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// After any render: retry dead artwork hosts, and tint headers from their artwork.
+// After any render: retry dead artwork hosts and fade artwork in once it loads.
 function decorate(root) {
   // Images from pages that are gone stop being watched, so a long session does not pile them up.
   for (const img of watched) if (!img.isConnected) { artWatch.unobserve(img); watched.delete(img); }
-  root.querySelectorAll('img[data-mirrors]').forEach((img) => { artWatch.observe(img); watched.add(img); });
-  root.querySelectorAll('[data-tint-src]').forEach((el) => applyTint(el)); // forEach would pass index and list as src/tries
+  root.querySelectorAll('img[data-mirrors]').forEach((img) => {
+    artWatch.observe(img);
+    watched.add(img);
+    const shown = () => img.classList.add('is-loaded');
+    img.addEventListener('load', shown, { once: true });
+    if (img.complete && img.naturalWidth) shown();
+    // Failed before it was on the page, where the error listener below could not act on it.
+    else if (img.complete && img.getAttribute('src')) nextArt(img, true);
+  });
 }
 
 // Re-render what depends on data, without stealing the search box from the user.
@@ -195,13 +212,27 @@ function renderResults() {
 }
 
 // ---------- artwork ----------
-// An Audius node that is down usually hangs rather than failing, so a visible image
-// that has not loaded in 5 s counts as failed too. Then the next mirror is tried.
-function nextArt(img) {
+// An Audius node that is down usually hangs rather than failing, so a visible image that has not
+// loaded in 8 s moves on to the next mirror. Only a real error marks the host as down (for a minute,
+// see audius.js): a slow image says little about the host. When every host has been tried, a note
+// cover takes the image's place, so no row is left with an empty box.
+function nextArt(img, failed) {
   if (!img.isConnected) return;
-  try { markDead(new URL(img.src).origin); } catch { /* not a URL */ }
-  const url = artUrl(img.dataset.orig, img.dataset.mirrors.split(' ').filter(Boolean));
-  if (url && url !== img.src) { img.src = url; artWatch.observe(img); } else img.remove();
+  let from = '';
+  try { from = new URL(img.src).origin; } catch { /* not a URL */ }
+  if (failed && from) markDead(from);
+  const tried = new Set((img.dataset.tried || '').split(' ').filter(Boolean));
+  if (from) tried.add(from);
+  img.dataset.tried = [...tried].join(' ');
+  let orig = null;
+  try { orig = new URL(img.dataset.orig); } catch { /* no source */ }
+  const hosts = orig ? [orig.origin, ...img.dataset.mirrors.split(' ').filter(Boolean)] : [];
+  const left = hosts.filter((h) => !tried.has(h));
+  // Hosts not known to be down go first.
+  const next = left.find((h) => artUrl(h + orig.pathname) !== '') || left[0];
+  if (next) { img.src = next + orig.pathname + orig.search; artWatch.observe(img); return; }
+  img.insertAdjacentHTML('beforebegin', noteCover(img.dataset.seed || img.dataset.orig || ''));
+  img.remove();
 }
 const artTimers = new WeakMap();
 const watched = new Set();
@@ -209,45 +240,15 @@ const artWatch = new IntersectionObserver((entries) => {
   for (const { target: img, isIntersecting } of entries) {
     if (!isIntersecting || artTimers.has(img)) continue;
     artWatch.unobserve(img);
+    if (img.complete && !img.naturalWidth) { nextArt(img, true); continue; }
     const src = img.src;
-    artTimers.set(img, setTimeout(() => { artTimers.delete(img); if (img.src === src && !(img.complete && img.naturalWidth)) nextArt(img); }, 5000));
+    artTimers.set(img, setTimeout(() => { artTimers.delete(img); if (img.src === src && !(img.complete && img.naturalWidth)) nextArt(img, false); }, 8000));
   }
 });
 document.addEventListener('error', (e) => {
-  if (e.target instanceof HTMLImageElement && e.target.dataset.mirrors !== undefined) nextArt(e.target);
+  if (e.target instanceof HTMLImageElement && e.target.dataset.mirrors !== undefined) nextArt(e.target, true);
 }, true);
 
-// Header tint: the hue of the artwork's average colour (lightness comes from the theme).
-const tints = new Map();
-function applyTint(el, src = el.dataset.tintSrc, tries = (el.dataset.tintMirrors || '').split(' ').filter(Boolean)) {
-  const key = el.dataset.tintSrc;
-  const set = (c) => { if (c) el.style.setProperty('--tint', c); };
-  if (tints.has(key)) return set(tints.get(key));
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    try {
-      const c = document.createElement('canvas');
-      c.width = c.height = 8;
-      const g = c.getContext('2d', { willReadFrequently: true });
-      g.drawImage(img, 0, 0, 8, 8);
-      const d = g.getImageData(0, 0, 8, 8).data;
-      let r = 0, gr = 0, b = 0;
-      for (let i = 0; i < d.length; i += 4) { r += d[i]; gr += d[i + 1]; b += d[i + 2]; }
-      const n = d.length / 4;
-      const color = tintHsl(r / n, gr / n, b / n);
-      tints.set(key, color);
-      set(color);
-    } catch { tints.set(key, ''); }
-  };
-  // Some nodes send no CORS header, so the pixels cannot be read: try the next mirror.
-  img.onerror = () => {
-    const next = tries.shift();
-    if (next) applyTint(el, next + new URL(src).pathname, tries);
-    else tints.set(key, '');
-  };
-  img.src = src;
-}
 
 // Page change: re-run the enter animation on the content column only.
 function enterPage() {
@@ -271,6 +272,14 @@ let depth = 0; // pages Back can return to inside the app
 let lastHash = location.hash || '#/';
 const scrolls = new Map();
 const goBack = () => { nav = 'back'; history.back(); };
+// The bar's Back arrow: back a page, or to the tab when the page was opened from outside the app.
+const upBack = () => (depth ? goBack() : replaceRoute('#/' + curTab));
+// The bar shows the page title once the big heading has scrolled under it.
+addEventListener('scroll', () => {
+  const bar = view.querySelector('.topbar');
+  const h = view.querySelector('h1');
+  if (bar && h) bar.classList.toggle('is-titled', h.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom);
+}, { passive: true });
 const replaceRoute = (hash) => { nav = 'replace'; location.replace(hash); };
 
 window.addEventListener('hashchange', () => {
@@ -369,11 +378,6 @@ function renderPlayer() {
   keepFocus(npDialog, () => { $('#np-body').innerHTML = V.nowPlaying(); });
   const fresh = $('#np-body .np-status');
   if (status && fresh) { fresh.replaceWith(status); if (status.textContent !== fresh.textContent) status.textContent = fresh.textContent; }
-  // The player takes its tint from the track: sampled artwork, or the generated cover's colour.
-  const t = P.currentTrack();
-  const art = V.tintable(t) && state.artwork ? artUrl(t.art, t.mirrors) : '';
-  npDialog.style.setProperty('--tint', hexTint($('#np-body .np-art svg rect')?.getAttribute('fill') || ''));
-  if (art) { npDialog.dataset.tintSrc = art; npDialog.dataset.tintMirrors = (t.mirrors || []).join(' '); applyTint(npDialog); } else delete npDialog.dataset.tintSrc;
   decorate($('#np-body'));
   renderTime();
 }
@@ -390,7 +394,6 @@ P.onPlayer((kind) => {
   if (kind === 'sleep') {
     const el = view.querySelector('[data-sleep-text]');
     if (el) el.textContent = V.sleepText();
-    if (!P.player.sleepAt && !P.player.sleepEnd) { const sel = view.querySelector('[data-setting="sleep"]'); if (sel) sel.value = '0'; }
     if (npDialog.open) renderPlayer(); // the player has its own sleep timer control
     return;
   }
@@ -500,24 +503,37 @@ function openRowMenu(id, listKey, removable) {
       ${opt('menu-queue', 'queue', 'Add to queue')}
       ${opt('menu-add', 'plus', 'Add to playlist')}
       ${removable ? opt('menu-remove', 'close', 'Remove from this playlist') : ''}
-      ${t.collectionId && listKey !== 'c:' + t.collectionId ? `<a class="menu-item" href="#/c/${t.collectionId}" data-action="close-dialog">${icon('library')}Go to collection</a>` : ''}
       ${t.source === 'file' ? opt('menu-delete-file', 'trash', 'Delete from this device') : ''}
       ${V.hasRadio(t) ? opt('radio', 'radio', 'Start radio') : ''}
       ${t.artistId && route().name !== 'artist' ? `<a class="menu-item" href="#/artist/${esc(t.artistId)}" data-action="close-dialog">${icon('user')}Go to artist</a>` : ''}
-      ${t.source === 'audius' ? offlineOption(t) : ''}
-      ${t.source === 'jamendo' ? '<p class="menu-note">Jamendo tracks stream only. Jamendo does not allow saving them for offline.</p>' : ''}
+      ${V.isRemote(t) ? offlineOption(t) : ''}
       ${V.isRemote(t) && t.url ? opt('menu-share', 'share', 'Share') : ''}
       ${V.isRemote(t) ? `<a class="menu-item" href="${esc(t.url)}" target="_blank" rel="noopener">${icon('external')}Open on ${V.sourceName(t)}</a>` : ''}
-      <button class="menu-item menu-cancel" data-action="close-dialog">Cancel</button>
     </div>`;
   menuDialog.setAttribute('aria-label', 'Track options'); // the move menu renames it
+  openDialog(menuDialog);
+}
+
+// A sheet of choices, the current one checked: Android's way to pick one value.
+let choicePick = null;
+function openChoice(title, opts, cur, pick) {
+  choicePick = pick;
+  menuDialog.innerHTML = `
+    <div class="sheet-body">
+      <div class="menu-head"><p class="row-title" id="choice-title">${esc(title)}</p></div>
+      <div role="radiogroup" aria-labelledby="choice-title">${opts.map(([v, label]) => {
+        const on = String(v) === String(cur);
+        return `<button class="menu-item" role="radio" aria-checked="${on}" data-action="choice" data-value="${esc(String(v))}"${on ? ' autofocus' : ''}>${on ? icon('check') : '<span class="icon"></span>'}${esc(label)}</button>`;
+      }).join('')}</div>
+    </div>`;
+  menuDialog.setAttribute('aria-label', title);
   openDialog(menuDialog);
 }
 
 function offlineOption(t) {
   if (state.offline[t.id]) return `<button class="menu-item" data-action="menu-unsave" data-id="${esc(t.id)}">${icon('trash')}Remove download</button>`;
   if (downloading.has(t.id)) return `<p class="menu-note" role="status">Saving for offline</p>`;
-  if (!t.downloadable) return `<p class="menu-note">The artist has not allowed downloads for this track, so it only streams.</p>`;
+  if (!t.downloadable) return `<button class="menu-item" disabled>${icon('download')}<span class="menu-text">Save for offline<span class="menu-sub">Streaming only</span></span></button>`;
   return `<button class="menu-item" data-action="menu-save" data-id="${esc(t.id)}">${icon('download')}Save for offline</button>`;
 }
 
@@ -529,7 +545,6 @@ function openPicker(id) {
       <button class="menu-item" data-action="pick-new" data-id="${esc(id)}">${icon('plus')}New playlist</button>
       ${state.playlists.map((p) => `<button class="menu-item" data-action="pick" data-id="${esc(id)}" data-pid="${p.id}">${icon('library')}${esc(p.name)}<span class="menu-count">${p.trackIds.length}</span></button>`).join('')}
       ${state.playlists.length ? '' : '<p class="muted pad">No playlists yet. Make the first one above.</p>'}
-      <button class="menu-item menu-cancel" data-action="close-dialog">Cancel</button>
     </div>`;
   openDialog(pickDialog);
 }
@@ -610,6 +625,14 @@ const actions = {
   'open-player': () => { renderPlayer(); openDialog(npDialog); },
   'open-queue': () => { renderQueue(); openDialog(queueDialog); },
   'close-dialog': (el) => el.closest('dialog')?.close(),
+  'pick-theme': () => openChoice('Theme', V.THEMES, state.theme, (v) => { update((s) => { s.theme = v; }); applyTheme(); }),
+  'pick-speed': () => openChoice('Playback speed', V.SPEEDS.map((v) => [v, `${v}x`]), state.speed, (v) => { P.setSpeed(Number(v)); refresh(); }),
+  'pick-sleep': () => openChoice('Sleep timer', V.SLEEPS, P.player.sleepEnd ? 'end' : P.player.sleepAt ? '' : 0, (v) => {
+    P.setSleep(v === 'end' ? 'end' : Number(v));
+    toast(V.sleepText() === 'Off' ? 'Sleep timer off' : `Sleep timer set. ${V.sleepText()}`);
+  }),
+  choice: (el) => { const pick = choicePick; menuDialog.close(); pick?.(el.dataset.value); },
+  back: () => upBack(),
   'queue-jump': (el) => P.jumpTo(Number(el.dataset.index)),
   'queue-remove': (el) => {
     const before = P.player.queue;
@@ -735,7 +758,6 @@ const actions = {
   radio: async (el) => {
     if (el.closest('#menu')) menuDialog.close();
     const id = el.dataset.id;
-    toast('Starting radio');
     const l = await loadRemote('radio:' + id);
     if (!l.ids.length) { toast('No similar tracks found right now'); return; }
     P.startRadio(id, l.ids);
@@ -743,12 +765,15 @@ const actions = {
   },
   save: (el) => {
     const { kind, id } = el.dataset;
+    const ia = kind === 'ia' && iaItems.get(id.slice(3));
     const obj = kind === 'artist'
       ? peekRemote('user:' + id)?.value || state.savedArtists.find((a) => a.id === id)
+      : ia ? { id, name: ia.title, owner: ia.creator, art: ia.art, mirrors: [], isAlbum: true }
       : peekRemote('set:' + id)?.value || state.savedSets.find((p) => p.id === id);
     if (!obj) return;
-    if (toggleSaved(kind, obj)) toast('Saved to your library');
-    else toast('Removed from your library', () => toggleSaved(kind, obj));
+    const list = kind === 'artist' ? 'artist' : 'set';
+    if (toggleSaved(list, obj)) toast('Saved to your library');
+    else toast('Removed from your library', () => toggleSaved(list, obj));
   },
   'search-tab': (el) => {
     searchTab = el.dataset.tab;
@@ -769,11 +794,10 @@ const actions = {
     searchQuery = el.dataset.mood;
     $('#q').value = searchQuery;
     renderResults();
-    searchRemote();
-    $('#q').focus();
+    searchRemote(); // no focus: the keyboard would cover the results
   },
   'clear-data': async () => {
-    if (!(await confirmAsk('Clear your library?', 'Likes, playlists, saved artists and playlists, history, recent searches, downloads and imported files of this account will be deleted. Your settings and account stay. This cannot be undone.', 'Clear library'))) return;
+    if (!(await confirmAsk('Clear your library?', 'Likes, playlists, saved artists and albums, history, recent searches, downloads and imported files of this account will be deleted. Your settings and account stay. This cannot be undone.', 'Clear library'))) return;
     await removeAccountFiles();
     clearLibrary();
     location.hash = '#/';
@@ -820,20 +844,11 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.name === 'theme') {
-    update((s) => { s.theme = t.value; });
-    applyTheme();
-  } else if (t.dataset.pref) {
+  if (t.dataset.pref) {
     update((s) => { s[t.dataset.pref] = t.checked; });
     applyTheme();
-  } else if (t.dataset.setting === 'speed') {
-    P.setSpeed(Number(t.value));
-    toast(`Playback speed ${t.value}x`);
   } else if (t.dataset.setting === 'librarySort') {
     update((s) => { s.librarySort = t.value; });
-  } else if (t.dataset.setting === 'sleep') {
-    P.setSleep(t.value === 'end' ? 'end' : Number(t.value));
-    toast(V.sleepText() === 'Off' ? 'Sleep timer off' : `Sleep timer set. ${V.sleepText()}`);
   }
 });
 
@@ -945,7 +960,6 @@ function openMoveMenu(list, i) {
       <div class="menu-head"><p class="row-title">${esc(t.title)}</p><p class="row-sub">Position ${i - first + 1} of ${last - first + 1}</p></div>
       ${i > first ? opt(i - 1, up, 'Move up') + (i - 1 > first ? opt(first, up, 'Move to top') : '') : ''}
       ${i < last ? opt(i + 1, icon('down'), 'Move down') + (i + 1 < last ? opt(last, icon('down'), 'Move to bottom') : '') : ''}
-      <button class="menu-item menu-cancel" data-action="close-dialog">Cancel</button>
     </div>`;
   menuDialog.setAttribute('aria-label', 'Move track');
   openDialog(menuDialog);
@@ -1039,7 +1053,8 @@ addEventListener('resize', () => {
 const bars = new ResizeObserver(() => {
   const root = document.documentElement.style;
   const tabs = $('.tabs');
-  root.setProperty('--tab-h', `${tabs.offsetHeight - parseFloat(getComputedStyle(tabs).paddingBottom)}px`);
+  if (!tabs.offsetHeight) return; // hidden while typing: keep the last real heights
+  root.setProperty('--tab-h', `${tabs.offsetHeight}px`);
   if (!mini.hidden) root.setProperty('--mini-h', `${mini.offsetHeight}px`);
 });
 bars.observe($('.tabs'));
@@ -1161,7 +1176,6 @@ function startApp(email, opts = {}) {
   renderMini();
   view.focus({ preventScroll: true });
   loadOfflineArt().then(refresh, () => {});
-  (window.requestIdleCallback || setTimeout)(() => P.warm(featuredCollection().trackIds[0]));
 }
 
 // ---------- offline ----------

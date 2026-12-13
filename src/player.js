@@ -1,5 +1,4 @@
 import * as Q from './queue.js';
-import { renderTrack } from './synth.js';
 import { getBlob, getOffline, removeOffline } from './files.js';
 import { streamUrl } from './audius.js';
 import { MediaSession } from '@capgo/capacitor-media-session';
@@ -55,7 +54,7 @@ async function urlFor(track) {
   }
   if (!pending.has(track.id)) {
     const job = (async () => {
-      const blob = track.source === 'gen' ? await renderTrack(track) : await getBlob(track.id); // imported files
+      const blob = await getBlob(track.id); // imported files
       if (!blob) throw new Error('missing file');
       const url = URL.createObjectURL(blob);
       remember(track.id, url);
@@ -103,7 +102,6 @@ async function loadCurrent(autoplay = true) {
     else player.status = 'paused';
     pushRecent(track.id);
     mediaSession(track);
-    prefetchNext();
   } catch (err) {
     if (token !== loadToken) return;
     if (err?.name === 'NotAllowedError') {
@@ -114,12 +112,6 @@ async function loadCurrent(autoplay = true) {
     }
   }
   emit('status');
-}
-
-function prefetchNext() {
-  const n = Q.next(player.queue, { auto: true });
-  const t = n && getTrack(Q.current(n));
-  if (t && t.source === 'gen' && !urlCache.has(t.id)) setTimeout(() => urlFor(t).catch(() => {}), 1500);
 }
 
 function setQueue(q, autoplay = true) {
@@ -183,7 +175,6 @@ export function setVolume(v, save = true) {
 export function toggleShuffle() {
   player.queue = Q.setShuffle(player.queue, !player.queue.shuffle);
   emit('queue');
-  prefetchNext();
 }
 
 export function cycleRepeat() {
@@ -347,12 +338,6 @@ export function restoreQueue() {
   emit('track');
 }
 export const upcomingIds = () => Q.upcoming(player.queue);
-
-// Render a generated track ahead of time (used for today's pick) so the first tap plays at once.
-export function warm(id) {
-  const t = getTrack(id);
-  if (t && t.source === 'gen' && !urlCache.has(t.id)) urlFor(t).catch(() => {});
-}
 
 // Called once the account's preferences are loaded.
 export function applyPrefs() {

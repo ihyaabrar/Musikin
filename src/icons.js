@@ -10,7 +10,7 @@ const P = {
   search: '<circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="m15.2 15.2 5.3 5.3" stroke="currentColor" stroke-width="2.8" stroke-linecap="square"/>',
   library: '<rect x="3.5" y="4" width="3.6" height="16" rx=".8"/><rect x="9.2" y="4" width="3.6" height="16" rx=".8"/><path d="m14.6 5.2 3.4-1 3.6 15.3-3.4.9Z"/>',
   plus: '<path d="M10.6 4h2.8v6.6H20v2.8h-6.6V20h-2.8v-6.6H4v-2.8h6.6Z"/>',
-  more: '<circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/>',
+  more: '<circle cx="12" cy="5" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="12" cy="19" r="2.1"/>',
   shuffle: '<path d="M3 6.5h3.6c2 0 3.3 1 4.4 2.6l3 4.8c.8 1.3 1.6 1.9 3 1.9H18v-2.6l3.6 3.8-3.6 3.8V18h-1c-2.3 0-3.7-1.1-5-3.1l-3-4.8C8.4 9.3 7.8 9 6.6 9H3Z"/><path d="M3 15.2h3.6c1 0 1.6-.3 2.1-.9l1.5 2.4c-1 .9-2.1 1.3-3.6 1.3H3ZM18 6.2V3.6l3.6 3.8L18 11.2V8.6h-1c-1.2 0-1.9.5-2.6 1.6l-1.5-2.4c1-1.1 2.2-1.6 4.1-1.6Z"/>',
   repeat: '<path d="M5 11.5V9a3 3 0 0 1 3-3h9V3.4l3.6 3.8L17 11V8.4H8.4c-.6 0-1 .4-1 1v2.1ZM19 12.5V15a3 3 0 0 1-3 3H7v2.6l-3.6-3.8L7 13v2.6h8.6c.6 0 1-.4 1-1v-2.1Z"/>',
   queue: '<rect x="3" y="5" width="13" height="2.6" rx=".8"/><rect x="3" y="10.7" width="13" height="2.6" rx=".8"/><rect x="3" y="16.4" width="8" height="2.6" rx=".8"/><path d="M14 15v6l5.5-3Z"/>',
@@ -37,8 +37,14 @@ const P = {
   wave: '<path d="M4 9.5h2.4v5H4zM8.4 6h2.4v12H8.4zM12.8 3.5h2.4v17h-2.4zM17.2 8h2.4v8h-2.4z"/>',
   speed: '<path d="M12 4a9 9 0 0 0-7.8 13.5l2.3-1.3A6.4 6.4 0 1 1 18.4 13h2.6A9 9 0 0 0 12 4Zm4.6 4.2-5.4 4a1.9 1.9 0 1 0 2.4 2.4Z"/>',
   moon: '<path d="M14.5 3.2A8.8 8.8 0 1 0 20.8 15 7.2 7.2 0 0 1 14.5 3.2Z"/>',
+  clock: '<circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M10.7 7h2.6v4.6l3 2.2-1.5 2.1-4.1-3Z"/>',
+  phone: '<path fill-rule="evenodd" d="M7.4 2h9.2A1.4 1.4 0 0 1 18 3.4v17.2a1.4 1.4 0 0 1-1.4 1.4H7.4A1.4 1.4 0 0 1 6 20.6V3.4A1.4 1.4 0 0 1 7.4 2Zm1.2 2.6v12.4h6.8V4.6Z"/><circle cx="12" cy="19.4" r="1"/>',
+  note: '<path d="M9 5.4 19.6 3.4v11.5A3 3 0 1 1 17.4 12V8.2l-6.2 1.2v7.7A3 3 0 1 1 9 14.2Z"/>',
   info: '<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm1.3 14h-2.6v-6.2h2.6Zm-1.3-7.6a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"/>',
 };
 
 export const icon = (name, cls = '') =>
   `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">${P[name]}</svg>`;
+
+// The raw shape of an icon, for drawing it inside another SVG (list covers).
+export const iconShape = (name) => P[name];

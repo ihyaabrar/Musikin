@@ -119,13 +119,16 @@ async function rb(path) {
   throw last;
 }
 
+// "ID" -> "Indonesia"; an unknown code stays as it is.
+const regionName = (cc) => { try { return cc ? new Intl.DisplayNames(['en'], { type: 'region' }).of(cc.toUpperCase()) : ''; } catch { return cc; } };
+
 export function normStation(s) {
   const tags = (s.tags || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 2).join(', ');
   const art = https(s.favicon);
   return {
     id: `r:${s.stationuuid}`,
     title: (s.name || 'Radio station').trim(),
-    artist: ['Live radio', s.countrycode, tags].filter(Boolean).join(', '),
+    artist: [regionName(s.countrycode), tags].filter(Boolean).join(', ') || 'Radio station',
     artistId: '',
     duration: 0,
     live: true,

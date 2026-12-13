@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<defs>
+<radialGradient id="bg" cx="70%" cy="35%" r="80%"><stop offset="0" stop-color="#2f4677"/><stop offset="1" stop-color="#1b2a4a"/></radialGradient>
+<radialGradient id="moon" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#e3e8f3"/><stop offset=".55" stop-color="#9aa6bf"/><stop offset="1" stop-color="#4c5874"/></radialGradient>
+<linearGradient id="band" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9dee8"/><stop offset=".5" stop-color="#8590a8"/><stop offset="1" stop-color="#3d4760"/></linearGradient>
+<radialGradient id="cup" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#b8c0d2"/><stop offset=".6" stop-color="#5d6883"/><stop offset="1" stop-color="#262f47"/></radialGradient>
+<filter id="soft"><feGaussianBlur stdDeviation="6"/></filter>
+</defs>
+<rect width="200" height="200" fill="url(#bg)"/>
+<circle cx="40" cy="40" r="10" fill="#fff" opacity=".07" filter="url(#soft)"/>
+<circle cx="185" cy="160" r="14" fill="#fff" opacity=".06" filter="url(#soft)"/>
+<circle cx="146" cy="112" r="40" fill="url(#moon)"/>
+<circle cx="134" cy="98" r="8" fill="#7d89a3" opacity=".55"/><circle cx="160" cy="124" r="11" fill="#6f7b96" opacity=".5"/><circle cx="154" cy="92" r="4" fill="#7d89a3" opacity=".5"/><circle cx="132" cy="128" r="5" fill="#6f7b96" opacity=".45"/>
+<ellipse cx="110" cy="176" rx="62" ry="8" fill="#000" opacity=".3" filter="url(#soft)"/>
+<path d="M52 118 C52 62 132 62 132 118" fill="none" stroke="url(#band)" stroke-width="11" stroke-linecap="round"/>
+<path d="M58 112 C60 72 124 72 126 112" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="2.5" stroke-linecap="round"/>
+<rect x="40" y="108" width="28" height="46" rx="14" fill="url(#cup)"/>
+<rect x="116" y="108" width="28" height="46" rx="14" fill="url(#cup)"/>
+<rect x="46" y="114" width="6" height="22" rx="3" fill="#fff" opacity=".35"/>
+<rect x="122" y="114" width="6" height="22" rx="3" fill="#fff" opacity=".35"/>
+</svg>

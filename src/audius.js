@@ -14,15 +14,19 @@ export const remoteTracks = new Map();
 // ---------- artwork hosts ----------
 // Audius serves images from many independent nodes; some are down at any time.
 // A host that failed once is skipped for the rest of the visit in favour of a mirror.
-const deadHosts = new Set();
-export const markDead = (host) => deadHosts.add(host);
+// Hosts that just failed, with the time they failed. A host is skipped for a minute, then tried again:
+// Audius nodes come back, and a busy phone network makes healthy ones look dead for a while.
+const deadHosts = new Map();
+const DEAD_MS = 60000;
+const isDead = (origin) => Date.now() - (deadHosts.get(origin) ?? -DEAD_MS) < DEAD_MS;
+export const markDead = (host) => deadHosts.set(host, Date.now());
 
 export function artUrl(src, mirrors = []) {
   if (!src) return '';
   try {
     const u = new URL(src);
-    if (!deadHosts.has(u.origin)) return src;
-    const alt = mirrors.find((m) => !deadHosts.has(m));
+    if (!isDead(u.origin)) return src;
+    const alt = mirrors.find((m) => !isDead(m));
     return alt ? alt + u.pathname : '';
   } catch {
     return '';
@@ -150,6 +154,16 @@ function similar(id) {
 let seedOf = (id) => remoteTracks.get(id);
 export const setSeedLookup = (fn) => { seedOf = fn; };
 
+// Full-length covers and other versions of a song, by what their uploaders call them. Pure, tested.
+export const isCover = (title = '') => /\b(cover|covered|versi|version|acoustic|akustik|piano|unplugged)\b/i.test(title);
+// Audius search is loose, so a cover must also name every main word of the search (title or artist).
+export function coverOf(query, t) {
+  if (!t || !isCover(t.title)) return false;
+  const words = (x) => x.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+  const have = new Set(words(`${t.title} ${t.artist}`)); // whole words: "jalanien" does not count as "jalan"
+  return words(query).filter((w) => w.length > 2).every((w) => have.has(w));
+}
+
 // Each cache key maps to one request. Track lists resolve to ids, the rest to objects.
 function loader(key) {
   const i = key.indexOf(':');
@@ -160,6 +174,7 @@ function loader(key) {
     case 'underground': return tracks('/tracks/trending/underground?limit=30');
     case 'genre': return tracks(`/tracks/trending?time=month&limit=40&genre=${enc(arg)}`);
     case 'search': return tracks(`/tracks/search?limit=30&query=${enc(arg)}`);
+    case 'covers': return tracks(`/tracks/search?limit=50&query=${enc(arg + ' cover')}`).then((ids) => ids.filter((id) => coverOf(arg, remoteTracks.get(id))));
     case 'foryou': return tracks(`/tracks/recommended?limit=20&genre=${enc(arg)}`);
     case 'artist': return tracks(`/users/${enc(arg)}/tracks?sort=plays&limit=20`);
     case 'pl': return tracks(`/playlists/${enc(arg)}/tracks`);

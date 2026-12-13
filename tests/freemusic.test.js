@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLength, normOpenverse, archiveTracks, radioSearch } from '../src/freemusic.js';
+import { parseLength, normOpenverse, archiveTracks, radioSearch, normStation } from '../src/freemusic.js';
 
 const reply = (body) => async () => ({ ok: true, json: async () => body });
 
@@ -41,4 +41,11 @@ test('radioSearch drops plain http, HLS and failing stations', async () => {
   const list = await radioSearch('jazz');
   assert.deepEqual(list.map((t) => t.id), ['r:ok']);
   assert.equal(list[0].live, true);
+});
+
+test('a station names its country and at most two tags', () => {
+  const s = normStation({ stationuuid: 'u1', name: ' Jazz FM ', countrycode: 'id', tags: 'jazz, smooth, talk', url_resolved: 'https://s.example/a' });
+  assert.equal(s.title, 'Jazz FM');
+  assert.equal(s.artist, 'Indonesia, jazz, smooth');
+  assert.equal(normStation({ stationuuid: 'u2' }).artist, 'Radio station');
 });

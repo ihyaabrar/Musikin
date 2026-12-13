@@ -6,13 +6,13 @@
 
 <p align="center">
   A calm music player for Android.<br>
-  Real tracks from independent artists on Audius, music made on your device, and your own files, in one quiet place.
+  Real music from independent artists, free libraries and live radio, and your own files, in one quiet place.
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home-mobile-dark.png" width="230" alt="Home screen in the dark theme: the week's most played Audius track, recent tracks and trending list">
+  <img src="docs/screenshots/home-mobile-dark.png" width="230" alt="Home screen in the dark theme: the week's most played Audius track, the Daily Discovery mix and the mini player">
   <img src="docs/screenshots/player-mobile-dark.png" width="230" alt="Now playing screen with artwork, seek bar, controls, speed and sleep timer">
-  <img src="docs/screenshots/search-mobile-light.png" width="230" alt="Search in the light theme with Audius results and Tracks, Artists, Playlists tabs">
+  <img src="docs/screenshots/search-mobile-light.png" width="230" alt="Search in the light theme with the search field and illustrated mood tiles: Chill, Focus, Night, Happy and Workout">
 </p>
 
 ---
@@ -24,7 +24,8 @@
 - More free music in search, no key needed: openly licensed tracks from [Openverse](https://openverse.org), netlabel albums, live concerts and old records from the [Internet Archive](https://archive.org), and live radio stations from [Radio Browser](https://www.radio-browser.info), with the most played stations in your region on Home.
 - Optionally, Creative Commons music from [Jamendo](https://www.jamendo.com) in search and on Home (stream only, see Build it).
 - Start a radio from any track, and let a list keep going with similar music when it ends.
-- Play generated collections, composed by a small synthesiser inside the app. They need no internet at all.
+- Daily Discovery on Home: a radio mix seeded by one of your own tracks, a different one each day.
+- Mood shortcuts in Search (Chill, Focus, Night, Happy, Workout) that find music on every online source.
 - Import audio files from your phone. They stay on the phone.
 
 **Keep**
@@ -49,12 +50,13 @@
 
 Musikin is meant to feel like a quiet listening room: the music brings the colour, the interface stays out of the way.
 
-- Cool paper by day, deep navy at night, and one cobalt accent for anything you can act on.
-- Fraunces for titles, Hanken Grotesk for everything else.
-- Each artist, album and playlist page takes a soft tint from its artwork, kept light enough that text stays readable on any colour.
-- Every generated cover is drawn on the device from concentric "groove" arcs, the same shape as the logo.
-- A Material-style navigation bar with an indicator behind the current tab, bottom sheets with a grab handle, and snackbars above the player.
-- Contrast passes WCAG AA in both themes, every control is at least 44 px, and motion turns off when the phone asks for less.
+- Cool blue-white by day, deep navy at night, white cards for tracks and settings, and a navy to cobalt to teal gradient for the player, sign-in and each artist, album and playlist header. The look follows a Stitch redesign.
+- Poppins everywhere, with tabular figures for durations.
+- Your playlists get a cover drawn on the device with a single "groove" ring, the same shape as the logo. Liked songs, files, downloads and recently played each have their own colour and icon.
+- A track whose artwork is missing or will not load gets a coloured note cover instead of an empty box.
+- Illustrated mood tiles in Search, and a vinyl record that slides out of the cover while music plays.
+- One solid panel at the foot of the screen holding the dark mini player and the tabs, bottom sheets with a grab handle, and snackbars above the player.
+- Contrast passes WCAG AA in both themes, every control is at least 48 px, and motion turns off when the phone asks for less.
 
 The full design notes are in [DESIGN.md](DESIGN.md).
 
@@ -99,11 +101,13 @@ src/
   audius.js    Audius API client with mirror fallback, and the shared remote-list cache
   jamendo.js   Jamendo API client (optional, needs a client id)
   freemusic.js Openverse, Internet Archive and Radio Browser clients (no key)
+  covers.js    covers drawn on the device (playlists, note covers)
+  icons.js     Musikin's own icon set
+  assets/      mood and Daily Discovery artwork
   store.js     the library, backup and restore
   files.js     imported files, downloads and saved artwork
   native.js    back button, system bars, haptics, share, Custom Tabs, files
-  synth.js     the on-device synthesiser for the collections
-tests/         unit tests for the queue, radio, store and auth
+tests/         unit tests for the queue, radio, artwork fallback, store, auth and the free-music clients
 ```
 
 ## Notes

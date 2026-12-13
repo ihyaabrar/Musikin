@@ -24,3 +24,30 @@ test('artwork falls back to a live mirror once a host is marked dead', () => {
   markDead('https://m2.example');
   assert.equal(artUrl(src, mirrors), '');
 });
+
+test('a dead artwork host is tried again after a minute', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const src = 'https://slow.example/content/x/150x150.jpg';
+  markDead('https://slow.example');
+  assert.equal(artUrl(src), '');
+  t.mock.timers.tick(61_000);
+  assert.equal(artUrl(src), src);
+});
+
+test('isCover finds covers and versions by their title, not remixes', async () => {
+  const { isCover } = await import('../src/audius.js');
+  assert.equal(isCover('Perfect - Ed Sheeran Cover (AlexXx57)'), true);
+  assert.equal(isCover('Hati-Hati di Jalan (Versi Akustik)'), true);
+  assert.equal(isCover('Blinding Lights (Piano Version)'), true);
+  assert.equal(isCover('Blinding Lights - Zaza Remix'), false);
+  assert.equal(isCover('Discovery'), false); // "cover" inside a word does not count
+  assert.equal(isCover(undefined), false);
+});
+
+test('coverOf keeps covers that name the searched song', async () => {
+  const { coverOf } = await import('../src/audius.js');
+  assert.equal(coverOf('perfect ed sheeran', { title: 'Perfect - Ed Sheeran Cover', artist: 'Alex' }), true);
+  assert.equal(coverOf('hati hati di jalan', { title: 'rindu dihatiku cover', artist: 'jalanien' }), false);
+  assert.equal(coverOf('hati hati di jalan', { title: 'Hati-Hati di Jalan (Cover)', artist: 'Ana' }), true);
+  assert.equal(coverOf('perfect', { title: 'Perfect (Remix)', artist: 'DJ' }), false);
+});

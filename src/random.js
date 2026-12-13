@@ -1,4 +1,4 @@
-// Seeded PRNG so a collection always generates the same music and cover.
+// Seeded PRNG so a playlist or list always gets the same cover.
 export function hashString(str) {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {

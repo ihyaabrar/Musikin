@@ -1,4 +1,3 @@
-import { genTrack, getCollection } from './catalog.js';
 import { remoteTracks, peek, setSeedLookup } from './audius.js';
 
 // Streamed tracks, by id prefix. Their details are kept in state.remote while the user keeps them.
@@ -30,6 +29,11 @@ export function useAccount(email, { adoptLegacy = false } = {}) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* corrupt: start clean */ }
   Object.assign(state, structuredClone(DEFAULTS), saved);
+  // The generated demo music is gone; its ids (g:) left in older libraries are dropped.
+  const real = (ids) => ids.filter((id) => !id.startsWith('g:'));
+  state.liked = real(state.liked);
+  state.recent = real(state.recent);
+  state.playlists.forEach((p) => { p.trackIds = real(p.trackIds); });
 }
 
 export function clearAccountData() {
@@ -88,7 +92,6 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function getTrack(id) {
   if (!id) return null;
-  if (id.startsWith('g:')) return genTrack(id);
   if (remoteSource(id)) return remoteTracks.get(id) || state.remote[id] || null;
   if (id.startsWith('f:')) {
     const f = state.imports.find((x) => x.id === id);
@@ -162,7 +165,6 @@ export function listIds(key) {
   if (key === 'imports') return state.imports.map((f) => f.id);
   if (key === 'downloads') return Object.keys(state.offline).filter(getTrack);
   if (key === 'recent') return state.recent.filter(getTrack);
-  if (key.startsWith('c:')) return getCollection(key.slice(2))?.trackIds || [];
   if (key.startsWith('p:')) return (getPlaylist(key.slice(2))?.trackIds || []).filter(getTrack);
   if (key.startsWith('au:')) return peek(key.slice(3))?.ids || [];
   if (key.startsWith('ids:')) return key.slice(4).split(',').filter(getTrack);
@@ -181,7 +183,7 @@ export function exportLibrary() {
 }
 
 // The file comes from outside, so every value is checked before it enters the library.
-const TRACK_ID = /^[gajoir]:[\w.~-]{1,128}$/; // generated and streamed tracks; device files do not travel
+const TRACK_ID = /^[ajoir]:[\w.~-]{1,128}$/; // streamed tracks; device files do not travel
 const okId = (x) => typeof x === 'string' && TRACK_ID.test(x);
 const okText = (x) => typeof x === 'string' && x.length <= 300;
 // Links are shown as href and src: anything other than https is dropped.
@@ -206,7 +208,7 @@ export function mergeLibrary(data) {
   const added = { liked: 0, playlists: 0, artists: 0, sets: 0 };
   const ok = update((s) => {
     for (const [id, t] of Object.entries(data.remote || {})) {
-      const clean = !id.startsWith('g:') && okId(id) && snapshot(t);
+      const clean = okId(id) && snapshot(t);
       if (clean && !s.remote[id]) s.remote[id] = { ...clean, id, source: remoteSource(id) };
     }
     const liked = arr(data.liked).filter((id) => okId(id) && !s.liked.includes(id));

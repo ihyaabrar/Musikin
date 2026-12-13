@@ -10,9 +10,12 @@ export function authScreen(mode = 'in', email = '') {
   <div class="auth">
     <aside class="auth-art" aria-hidden="true">${logoSvg({ size: 320, bg: false })}</aside>
     <div class="auth-panel">
-      <div class="auth-brand">${logoSvg({ size: 44 })}<span class="wordmark">Musikin</span></div>
-      <h1 class="display">${up ? 'Make your account' : 'Welcome back'}</h1>
-      <p class="muted">${up ? 'Your likes, playlists and files stay with this account.' : 'Sign in to pick up your library.'}</p>
+      <header class="auth-hero">
+        <div class="auth-brand">${logoSvg({ size: 64 })}<span class="wordmark">Musikin</span></div>
+        <h1 class="display">${up ? 'Create your account' : 'Welcome back'}</h1>
+        <p class="muted">${up ? 'Your likes, playlists and files stay with this account.' : 'Sign in to pick up your library.'}</p>
+      </header>
+      <div class="auth-card">
       <div class="seg" role="group" aria-label="Account">
         <button type="button" class="seg-btn" data-auth-mode="in" aria-pressed="${!up}">Sign in</button>
         <button type="button" class="seg-btn" data-auth-mode="up" aria-pressed="${up}">Create account</button>
@@ -32,6 +35,7 @@ export function authScreen(mode = 'in', email = '') {
         <p class="field-error" id="err-password" hidden></p>
         <button class="btn btn-solid btn-block" type="submit">${up ? 'Create account' : 'Sign in'}</button>
       </form>
+      </div>
       <p class="auth-note">Accounts live on this device only. Musikin has no server, so a forgotten password cannot be reset. Keep it somewhere safe.</p>
     </div>
   </div>`;

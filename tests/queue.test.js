@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Q from '../src/queue.js';
 import { rng } from '../src/random.js';
-import { encodeWav } from '../src/wav.js';
 
 const ids = ['a', 'b', 'c', 'd'];
 
@@ -61,16 +60,6 @@ test('prune drops missing ids and clears when the current one is gone', () => {
 test('rng is deterministic per seed', () => {
   assert.equal(rng('x')(), rng('x')());
   assert.notEqual(rng('x')(), rng('y')());
-});
-
-test('wav header is valid', () => {
-  const buf = encodeWav(new Float32Array([0, 1, -1]), 22050);
-  const v = new DataView(buf);
-  assert.equal(buf.byteLength, 44 + 6);
-  assert.equal(String.fromCharCode(...new Uint8Array(buf, 0, 4)), 'RIFF');
-  assert.equal(v.getUint32(24, true), 22050);
-  assert.equal(v.getInt16(46, true), 32767);
-  assert.equal(v.getInt16(48, true), -32768);
 });
 
 test('move reorders upcoming tracks only, and keeps the original order when shuffled', async () => {
