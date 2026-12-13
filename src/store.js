@@ -1,6 +1,10 @@
 import { genTrack, getCollection } from './catalog.js';
 import { remoteTracks, peek, setSeedLookup } from './audius.js';
 
+// Streamed tracks, by id prefix. Their details are kept in state.remote while the user keeps them.
+const REMOTE = { a: 'audius', j: 'jamendo', o: 'openverse', i: 'archive', r: 'radio' };
+const remoteSource = (id) => (id[1] === ':' && REMOTE[id[0]]) || '';
+
 const LEGACY_KEY = 'musikin:v1';
 const DEFAULTS = {
   liked: [], playlists: [], recent: [], imports: [], remote: {}, offline: {},
@@ -47,12 +51,12 @@ export function subscribe(fn) {
   return () => subs.delete(fn);
 }
 
-// Keep metadata only for Audius tracks the user kept (liked, playlist, history, downloads).
+// Keep metadata only for streamed tracks the user kept (liked, playlist, history, downloads).
 function keepRemote(s) {
   const used = new Set([...s.liked, ...s.recent, ...Object.keys(s.offline), ...s.playlists.flatMap((p) => p.trackIds)]);
   const next = {};
   for (const id of used) {
-    if (id.startsWith('a:')) {
+    if (remoteSource(id)) {
       const t = remoteTracks.get(id) || s.remote[id];
       if (t) next[id] = t;
     }
@@ -85,7 +89,7 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 export function getTrack(id) {
   if (!id) return null;
   if (id.startsWith('g:')) return genTrack(id);
-  if (id.startsWith('a:')) return remoteTracks.get(id) || state.remote[id] || null;
+  if (remoteSource(id)) return remoteTracks.get(id) || state.remote[id] || null;
   if (id.startsWith('f:')) {
     const f = state.imports.find((x) => x.id === id);
     return f ? { ...f, artist: 'On this device', source: 'file' } : null;
@@ -177,7 +181,7 @@ export function exportLibrary() {
 }
 
 // The file comes from outside, so every value is checked before it enters the library.
-const TRACK_ID = /^[ga]:[\w-]{1,64}$/; // generated and Audius tracks; device files do not travel
+const TRACK_ID = /^[gajoir]:[\w.~-]{1,128}$/; // generated and streamed tracks; device files do not travel
 const okId = (x) => typeof x === 'string' && TRACK_ID.test(x);
 const okText = (x) => typeof x === 'string' && x.length <= 300;
 // Links are shown as href and src: anything other than https is dropped.
@@ -202,8 +206,8 @@ export function mergeLibrary(data) {
   const added = { liked: 0, playlists: 0, artists: 0, sets: 0 };
   const ok = update((s) => {
     for (const [id, t] of Object.entries(data.remote || {})) {
-      const clean = id.startsWith('a:') && okId(id) && snapshot(t);
-      if (clean && !s.remote[id]) s.remote[id] = { ...clean, id, source: 'audius' };
+      const clean = !id.startsWith('g:') && okId(id) && snapshot(t);
+      if (clean && !s.remote[id]) s.remote[id] = { ...clean, id, source: remoteSource(id) };
     }
     const liked = arr(data.liked).filter((id) => okId(id) && !s.liked.includes(id));
     s.liked = [...s.liked, ...liked];

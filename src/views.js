@@ -6,6 +6,22 @@ import { state, getTrack, getPlaylist, isLiked, isOffline, isSaved, listIds, tot
 import { currentTrack, player } from './player.js';
 import { GENRES, peek, load, artUrl } from './audius.js';
 import { offlineArt } from './files.js';
+import { jamendoOn } from './jamendo.js';
+import { iaItems } from './freemusic.js';
+
+// Streamed from the internet, as opposed to generated or on this device.
+const SOURCE = { audius: 'Audius', jamendo: 'Jamendo', openverse: 'Openverse', archive: 'Internet Archive', radio: 'Radio Browser' };
+export const isRemote = (t) => !!SOURCE[t?.source];
+// Openverse names the site it found the track on, and links there.
+export const sourceName = (t) => t?.via || SOURCE[t?.source] || '';
+// Sources that can find similar tracks, for radio and "More like this".
+export const hasRadio = (t) => ['audius', 'jamendo', 'openverse'].includes(t?.source);
+// The tint is sampled from the artwork, which needs CORS; Internet Archive and radio images do not allow it.
+export const tintable = (t) => isRemote(t) && t.source !== 'archive' && t.source !== 'radio';
+const durText = (t) => (t.live ? 'Live' : t.duration ? clock(t.duration) : '');
+
+// The most played radio stations in the phone's region.
+export const RADIO_TOP = 'rb-top:' + (navigator.language.split('-')[1] || '').toUpperCase();
 
 const likedGlyph = '<path d="M50 66 36 52.6a8.8 8.8 0 0 1 14-11.3 8.8 8.8 0 0 1 14 11.3Z" fill="#ffffff"/>';
 const downloadGlyph = '<path d="M45 34h10v16h8L50 64 37 50h8Z" fill="#ffffff"/>';
@@ -23,7 +39,7 @@ export function trackArt(t, small = false) {
   if (t.source === 'gen') return cover('c:' + t.collectionId);
   // A download's saved artwork costs no data, so it shows even with Audius artwork turned off.
   if (t.source === 'audius' && offlineArt.has(t.id)) return plainCover(t.id) + `<img src="${esc(offlineArt.get(t.id))}" alt="" decoding="async">`;
-  if (t.source === 'audius') return remoteArt(t.id, small ? t.artSmall : t.art, t.mirrors);
+  if (isRemote(t)) return remoteArt(t.id, small ? t.artSmall : t.art, t.mirrors);
   return listCover('imports');
 }
 
@@ -35,7 +51,7 @@ const tintAttrs = (svg, src = '', mirrors = []) => {
   return ` style="--tint:${tintOf(svg)}"${url ? ` data-tint-src="${esc(url)}" data-tint-mirrors="${esc(mirrors.join(' '))}"` : ''}`;
 };
 
-const REMOTE_TITLES = { trending: 'Trending this week', underground: 'Underground trending' };
+const REMOTE_TITLES = { trending: 'Trending this week', underground: 'Underground trending', 'jm-popular': 'Popular on Jamendo', [RADIO_TOP]: 'Live radio' };
 export const remoteTitle = (key) => REMOTE_TITLES[key] || key.slice(6);
 
 export const listCover = (key) => {
@@ -66,7 +82,7 @@ function trackRows(ids, key, { removable = false, art = !key.startsWith('c:'), r
         <span class="row-num" aria-hidden="true">${isCur ? '<span class="now-glyph"><i></i><i></i><i></i></span>' : i + 1}</span>
         ${art ? `<span class="row-art" aria-hidden="true">${trackArt(t, true)}</span>` : ''}
         <span class="row-text" title="${esc(t.title)}, ${esc(t.artist)}"><span class="row-title">${esc(t.title)}</span><span class="row-sub">${isOffline(t.id) ? `<span class="saved" title="Saved for offline">${icon('saved')}<span class="sr-only">Saved for offline. </span></span>` : ''}${esc(t.artist)}</span></span>
-        <span class="row-dur">${t.duration ? clock(t.duration) : ''}</span>
+        <span class="row-dur">${durText(t)}</span>
       </button>
       ${reorder ? grip(key, i, t.title) : `<button class="icon-btn like${liked ? ' is-on' : ''}" data-action="like" data-id="${esc(t.id)}" data-key="like-${esc(key)}-${esc(t.id)}" aria-pressed="${liked}" aria-label="Like ${esc(t.title)}">${icon(liked ? 'heartFill' : 'heart')}</button>
       <button class="icon-btn" data-action="row-menu" data-id="${esc(t.id)}" data-list="${esc(key)}" data-removable="${removable}" data-key="menu-${esc(key)}-${esc(t.id)}" aria-label="More options for ${esc(t.title)}">${icon('more')}</button>`}
@@ -83,20 +99,24 @@ function ensure(key) {
 }
 
 // Placeholder shaped like what is coming, so the page does not jump when it arrives.
-function skeleton(kind = 'rows', n = 5) {
+// Which service a list key loads from, for loading and error messages.
+const HOSTS = { jm: 'Jamendo', j: 'Jamendo', ov: 'Openverse', o: 'Openverse', ia: 'Internet Archive', rb: 'Radio Browser' };
+const hostOf = (key) => HOSTS[key.replace(/^(au:)?(radio:)?/, '').split(/[-:]/)[0]] || 'Audius';
+
+function skeleton(kind = 'rows', n = 5, host = 'Audius') {
   const items = Array.from({ length: n }, () => (kind === 'rows'
     ? '<li class="sk-row"><span class="sk sk-art"></span><span class="sk-lines"><span class="sk sk-line"></span><span class="sk sk-line short"></span></span></li>'
     : `<li class="sk-tile${kind === 'artists' ? ' round' : ''}"><span class="sk sk-cover"></span><span class="sk sk-line"></span></li>`)).join('');
-  return `<div role="status"><span class="sr-only">Loading from Audius</span><ul class="sk-${kind === 'rows' ? 'rows' : 'tiles'}" aria-hidden="true">${items}</ul></div>`;
+  return `<div role="status"><span class="sr-only">Loading from ${host}</span><ul class="sk-${kind === 'rows' ? 'rows' : 'tiles'}" aria-hidden="true">${items}</ul></div>`;
 }
 
 // Loading, error, empty and filled states for anything from Audius.
 function remoteBlock(key, render, { auto = true, kind = 'rows', none = ['No tracks found on Audius', 'Try a different word or genre.'] } = {}) {
   if (auto) ensure(key);
   const l = peek(key);
-  if (!l || l.status === 'loading') return skeleton(kind);
+  if (!l || l.status === 'loading') return skeleton(kind, 5, hostOf(key));
   if (l.status === 'error') {
-    return empty('Could not reach Audius', 'Check your internet connection and try again. Your own music still works offline.',
+    return empty(`Could not reach ${hostOf(key)}`, 'Check your internet connection and try again. Your own music still works offline.',
       `<button class="btn" data-action="retry" data-list="${esc(key)}" data-key="retry-${esc(key)}">Try again</button>`);
   }
   const items = l.ids.length ? l.ids : Array.isArray(l.value) ? l.value : [];
@@ -126,6 +146,8 @@ function scroller(label, items) {
 }
 
 const audiusCredit = `<p class="footnote">Trending and genre tracks stream from <a href="https://audius.co" target="_blank" rel="noopener">Audius</a>, an open music platform where artists publish their own music. Musikin is not affiliated with Audius.</p>`;
+const freeCredit = `<p class="footnote">More music comes from <a href="https://openverse.org" target="_blank" rel="noopener">Openverse</a> and the <a href="https://archive.org" target="_blank" rel="noopener">Internet Archive</a>, under the licence each track shows on its own page, and live radio from the <a href="https://www.radio-browser.info" target="_blank" rel="noopener">Radio Browser</a> directory. Musikin is not affiliated with any of them.</p>`;
+const jamendoCredit = `<p class="footnote">Jamendo tracks stream from <a href="https://www.jamendo.com" target="_blank" rel="noopener">Jamendo</a> under Creative Commons licences, credited to their artists. Musikin is not affiliated with Jamendo.</p>`;
 
 function tile(href, art, title, sub) {
   return `<a class="tile" href="${href}" data-vt="art"><span class="tile-art">${art}</span><span class="tile-title">${esc(title)}</span><span class="tile-sub">${esc(sub)}</span></a>`;
@@ -192,12 +214,14 @@ export function home() {
     <div class="shelf">${pls.map((p) => tile(`#/p/${p.id}`, listCover('p:' + p.id), p.name, plural(p.trackIds.length, 'track'))).join('')}</div>
   </section>` : ''}
   <p class="footnote">Tracks in the collections are generated on this device, so they play without internet.</p>
-  ${audiusCredit}`;
+  ${audiusCredit}
+  ${jamendoOn && state.homeAudius ? jamendoCredit : ''}
+  ${state.homeAudius ? freeCredit : ''}`;
 }
 
 // The latest liked Audius track seeds "Because you liked".
 function likedSeed() {
-  return state.liked.map(getTrack).find((t) => t?.source === 'audius' && (t.genre || t.artistId));
+  return state.liked.map(getTrack).find((t) => hasRadio(t) && (t.source !== 'audius' || t.genre || t.artistId));
 }
 
 function homeAudius() {
@@ -213,6 +237,14 @@ function homeAudius() {
   <section class="section" aria-labelledby="sets-h">
     <h2 class="section-h" id="sets-h">Playlists on Audius</h2>
     ${remoteBlock('sets-trending', (sets) => scroller('Playlists on Audius', sets.map(setTile)), { kind: 'tiles', none: null })}
+  </section>
+  ${jamendoOn ? `<section class="section" aria-labelledby="jm-h">
+    <div class="section-row"><h2 class="section-h" id="jm-h">Popular on Jamendo</h2><a class="link" href="#/a/jm-popular">Show all</a></div>
+    ${remoteBlock('jm-popular', (ids) => trackRows(ids.slice(0, 6), 'au:jm-popular'))}
+  </section>` : ''}
+  <section class="section" aria-labelledby="radio-h">
+    <div class="section-row"><h2 class="section-h" id="radio-h">Live radio</h2><a class="link" href="#/a/${encodeURIComponent(RADIO_TOP)}">Show all</a></div>
+    ${remoteBlock(RADIO_TOP, (ids) => trackRows(ids.slice(0, 5), 'au:' + RADIO_TOP), { none: null })}
   </section>`;
 }
 
@@ -246,6 +278,23 @@ function audiusResults(q, tab) {
     <div id="audius-panel" role="tabpanel">${body}</div>`;
 }
 
+// The other sources, searched for the same words. main.js loads them with Audius, after a pause in typing.
+export const moreSearchKeys = (q) => [jamendoOn && 'jm-search:' + q, 'ov-search:' + q, 'ia-search:' + q, 'rb-search:' + q].filter(Boolean);
+
+function archiveTile(item) {
+  return `<a class="tile" href="#/ia/${encodeURIComponent(item.id)}" data-vt="art"><span class="tile-art">${remoteArt('ia:' + item.id, item.art, [])}</span><span class="tile-title">${esc(item.title)}</span><span class="tile-sub">${esc(item.creator || 'Internet Archive')}</span></a>`;
+}
+
+function moreResults(q) {
+  const rows = (key, none) => remoteBlock(key, (ids) => trackRows(ids, 'au:' + key), { auto: false, none });
+  const part = (title, body) => `<h2 class="section-h section-gap">${title}</h2>${body}`;
+  return (jamendoOn ? part('From Jamendo', rows('jm-search:' + q, ['No tracks found on Jamendo', 'Try a mood or genre, like piano or chill.'])) : '')
+    + part('From Openverse', rows('ov-search:' + q, ['No tracks found on Openverse', 'Try a mood or an instrument, like piano.']))
+    + part('Albums and concerts on the Internet Archive', remoteBlock('ia-search:' + q, (list) => scroller('Internet Archive results', list.map(archiveTile)), { auto: false, kind: 'tiles', none: ['Nothing found on the Internet Archive', 'Try an artist, a genre or a year.'] }))
+    + part('Radio stations', rows('rb-search:' + q, ['No stations found', 'Try a station name, a city or a genre.']))
+    + freeCredit;
+}
+
 export function searchResults(query, tab = 'tracks') {
   const q = query.trim().toLowerCase();
   if (!q) {
@@ -254,9 +303,9 @@ export function searchResults(query, tab = 'tracks') {
     return `${recent}<h2 class="section-h${recent ? ' section-gap' : ''}">Browse by mood</h2>
     <div class="moods">${MOODS.map((m, i) => `<button class="mood mood-${i}" data-action="mood" data-mood="${esc(m)}" data-key="mood-${i}">${moodRings}<span>${esc(m)}</span></button>`).join('')}</div>
     <h2 class="section-h section-gap">Genres on Audius</h2>
-    <div class="genres">${GENRES.map((g) => `<a class="genre" href="#/a/${encodeURIComponent('genre:' + g)}">${esc(g)}</a>`).join('')}<a class="genre genre-alt" href="#/a/underground">Underground trending</a></div>`;
+    <div class="genres">${GENRES.map((g) => `<a class="genre" href="#/a/${encodeURIComponent('genre:' + g)}">${esc(g)}</a>`).join('')}<a class="genre genre-alt" href="#/a/underground">Underground trending</a>${jamendoOn ? '<a class="genre genre-alt" href="#/a/jm-popular">Popular on Jamendo</a>' : ''}<a class="genre genre-alt" href="#/a/${encodeURIComponent(RADIO_TOP)}">Live radio</a></div>`;
   }
-  const remote = q.length < 2 ? '' : audiusResults(q, tab);
+  const remote = q.length < 2 ? '' : audiusResults(q, tab) + moreResults(q);
   const match = (s) => s.toLowerCase().includes(q);
   const tracks = [...allGenTracks(), ...state.imports.map((f) => getTrack(f.id))]
     .filter((t) => match(t.title) || match(t.artist) || (t.recipe && (match(t.recipe.title) || match(t.recipe.mood))))
@@ -372,12 +421,29 @@ export function downloads() {
 // S11 Audius list (trending or a genre)
 export function remoteList(key) {
   if (!REMOTE_TITLES[key] && !(key.startsWith('genre:') && GENRES.includes(key.slice(6)))) return notFound();
+  if (key === 'jm-popular' && !jamendoOn) return notFound();
+  if (key.startsWith('rb-top:') && key !== RADIO_TOP) return notFound();
   ensure(key);
   const first = getTrack(peek(key)?.ids?.[0]);
-  const subs = { trending: 'The most played tracks on Audius this week.', underground: 'Rising tracks from artists with smaller followings.' };
-  return detailHead({ key: 'au:' + key, kind: 'On Audius', title: remoteTitle(key), sub: subs[key] || 'Popular this month in this genre.', tintSrc: first?.art, tintMirrors: first?.mirrors })
+  const subs = { trending: 'The most played tracks on Audius this week.', underground: 'Rising tracks from artists with smaller followings.', 'jm-popular': 'The most popular Creative Commons tracks on Jamendo this week.', [RADIO_TOP]: 'The most played stations in your region, live.' };
+  return detailHead({ key: 'au:' + key, kind: `On ${hostOf(key)}`, title: remoteTitle(key), sub: subs[key] || 'Popular this month in this genre.', tintSrc: tintable(first) ? first.art : '', tintMirrors: first?.mirrors })
     + remoteBlock(key, (ids) => trackRows(ids, 'au:' + key))
-    + audiusCredit;
+    + (key.startsWith('jm-') ? jamendoCredit : key.startsWith('rb-') ? freeCredit : audiusCredit);
+}
+
+// An Internet Archive item: an album, a concert or a record, with its MP3 files as tracks.
+export function archiveItem(id) {
+  ensure('ia:' + id);
+  const item = iaItems.get(id);
+  if (!item) {
+    if (peek('ia:' + id)?.status === 'error') return `<header class="page-head"><h1 class="display">Internet Archive</h1></header>${empty('Could not load this item', 'Check your internet connection and try again.', retryBtn('ia:' + id))}`;
+    return `<header class="detail-head"><span class="detail-art sk"></span><div class="detail-text"><span class="sk sk-line"></span><span class="sk sk-title"></span></div></header>${skeleton('rows', 5, 'Internet Archive')}`;
+  }
+  const key = 'au:ia:' + id;
+  const link = `<a class="icon-btn" href="${esc(item.url)}" target="_blank" rel="noopener" aria-label="Open on the Internet Archive" title="Open on the Internet Archive">${icon('external')}</a>`;
+  return detailHead({ key, kind: 'On the Internet Archive', title: item.title, sub: item.creator, art: remoteArt('ia:' + id, item.art, []), extra: link })
+    + remoteBlock('ia:' + id, (ids) => trackRows(ids, key), { none: ['Nothing to play here', 'This item has no MP3 files.'] })
+    + freeCredit;
 }
 
 const retryBtn = (key) => `<button class="btn" data-action="retry" data-list="${esc(key)}" data-key="retry-${esc(key)}">Try again</button>`;
@@ -480,20 +546,18 @@ export function sleepText() {
   return 'Off';
 }
 
-// Settings rows share one shape: what it is on the left, the control on the right.
-const SET_GROUPS = [['account', 'Account', 'user'], ['look', 'Appearance', 'palette'], ['play', 'Playback', 'play'], ['net', 'Audius and data', 'wave'], ['lib', 'Library and backup', 'library'], ['danger', 'Delete data', 'trash'], ['about', 'About', 'info']];
+// Settings rows share one shape: what it is on the left, the control on the right, all on one left edge.
+const SET_GROUPS = { account: 'Account', look: 'Appearance', play: 'Playback', net: 'Online music and data', lib: 'Library and backup', danger: 'Delete data', about: 'About' };
 const setText = (label, desc = '') => `<span class="switch-text"><span class="switch-label">${label}</span>${desc ? `<span class="switch-desc">${desc}</span>` : ''}</span>`;
 const fieldRow = (label, desc, control) => `<label class="set-row">${setText(label, desc)}${control}</label>`;
 // A row that does something: opens a dialog, saves a file, deletes.
-const actionRow = (action, ic, label, desc, { danger = false, disabled = false } = {}) =>
-  `<button class="set-row set-action${danger ? ' is-danger' : ''}" data-action="${action}" data-key="set-${action}"${disabled ? ' disabled' : ''}><span class="set-ic">${icon(ic)}</span>${setText(label, desc)}${icon('chevron', 'set-chev')}</button>`;
-const group = (id, body, intro = '') => {
-  const [, title, ic] = SET_GROUPS.find((g) => g[0] === id);
-  return `<section class="set" id="set-${id}" aria-labelledby="set-${id}-h">
-    <h2 class="set-h" id="set-${id}-h">${icon(ic)}${title}</h2>${intro ? `<p class="set-intro">${intro}</p>` : ''}
-    <div class="set-list">${body}</div>
+const actionRow = (action, label, desc, { danger = false, disabled = false } = {}) =>
+  `<button class="set-row set-action${danger ? ' is-danger' : ''}" data-action="${action}" data-key="set-${action}"${disabled ? ' disabled' : ''}>${setText(label, desc)}${icon('chevron', 'set-chev')}</button>`;
+// A group: a small accent title, its rows, then a note under them when it needs one.
+const group = (id, body, note = '') => `<section class="set" aria-labelledby="set-${id}-h">
+    <h2 class="set-h" id="set-${id}-h">${SET_GROUPS[id]}</h2>
+    <div class="set-list">${body}</div>${note ? `<p class="set-note">${note}</p>` : ''}
   </section>`;
-};
 
 export function settings({ email, since }) {
   const opt = (v, label) => `<label class="radio"><input type="radio" name="theme" value="${v}" data-key="theme-${v}"${state.theme === v ? ' checked' : ''}><span>${label}</span></label>`;
@@ -504,56 +568,55 @@ export function settings({ email, since }) {
   return `
   <header class="page-head"><h1 class="display">Settings</h1></header>
   <div class="set-layout">
-  <nav class="set-nav" aria-label="Settings sections">
-    ${SET_GROUPS.map(([id, title, ic]) => `<button class="set-jump" data-action="set-jump" data-target="set-${id}" data-key="jump-${id}">${icon(ic)}<span>${title}</span></button>`).join('')}
-  </nav>
-  <div class="set-main">
 
   ${group('account', `
     <div class="set-row set-profile">
       <span class="avatar" aria-hidden="true">${esc(email[0].toUpperCase())}</span>
       ${setText(esc(email), `On this device since ${new Date(since).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}`)}
     </div>
-    ${actionRow('change-password', 'edit', 'Change password')}
-    ${actionRow('sign-out', 'signout', 'Sign out', 'Your library stays on this device for next time.')}`)}
+    ${actionRow('change-password', 'Change password')}
+    ${actionRow('sign-out', 'Sign out', 'Your library stays on this device.')}`)}
 
   ${group('look', `
-    <div class="set-row set-row-wrap">${setText('Theme', 'Match device follows your phone.')}<fieldset class="radios"><legend class="sr-only">Theme</legend>${opt('system', 'Match device')}${opt('light', 'Light')}${opt('dark', 'Dark')}</fieldset></div>
-    ${sw('reduceMotion', 'Reduce motion', 'Turns off slides and pops. Musikin also follows your device setting.')}
-    ${sw('haptics', 'Vibrate on taps', 'A short buzz when you like a track, long-press a row or drop a moved track.')}`)}
+    <div class="set-row set-row-wrap">${setText('Theme')}<fieldset class="radios"><legend class="sr-only">Theme</legend>${opt('system', 'Phone')}${opt('light', 'Light')}${opt('dark', 'Dark')}</fieldset></div>
+    ${sw('reduceMotion', 'Reduce motion', 'Also follows your phone setting.')}
+    ${sw('haptics', 'Vibrate on taps', 'On like, long-press and moving a track.')}`)}
 
   ${group('play', `
-    ${fieldRow('Playback speed', 'Applies to every track.', `<select data-setting="speed" data-key="set-speed">${SPEEDS.map((v) => `<option value="${v}"${state.speed === v ? ' selected' : ''}>${v}x</option>`).join('')}</select>`)}
+    ${fieldRow('Playback speed', '', `<select data-setting="speed" data-key="set-speed">${SPEEDS.map((v) => `<option value="${v}"${state.speed === v ? ' selected' : ''}>${v}x</option>`).join('')}</select>`)}
     <label class="set-row">${setText('Sleep timer', `<span data-sleep-text>${sleepText()}</span>`)}<select data-setting="sleep" data-key="set-sleep">${SLEEPS.map(([v, l]) => `<option value="${v}"${String(v) === sleepVal ? ' selected' : ''}>${l}</option>`).join('')}${sleepVal === 'on' ? '<option value="on" selected hidden>Running</option>' : ''}</select></label>
-    ${fieldRow('Volume', 'Your device volume still applies on top.', `<input type="range" min="0" max="1" step="0.05" value="${state.volume}" data-volume data-key="set-volume" aria-label="Volume">`)}
-    ${sw('autoRadio', 'Keep playing similar tracks', 'When an Audius list ends, Musikin continues with similar tracks from Audius.')}`)}
+    ${fieldRow('Volume', 'On top of the phone volume.', `<input type="range" min="0" max="1" step="0.05" value="${state.volume}" data-volume data-key="set-volume" aria-label="Volume">`)}
+    ${sw('autoRadio', 'Keep playing similar tracks', 'When an Audius list ends.')}`)}
 
   ${group('net', `
-    ${sw('homeAudius', 'Show Audius on Home', 'Trending tracks and playlists on Home stream from the internet.')}
-    ${sw('artwork', 'Load Audius artwork', 'Turn off to save mobile data. Generated covers show instead; downloads keep theirs.')}`,
-  'Music keeps playing with the screen off, with controls on the lock screen. Downloads, your own files and the generated collections play without internet.')}
+    ${sw('homeAudius', 'Show online music on Home', 'Trending tracks, playlists and live radio.')}
+    ${sw('artwork', 'Load online artwork', 'Turn off to save mobile data.')}`,
+  'Downloads, your own files and the generated collections play without internet.')}
 
   ${group('lib', `
     <div class="set-row">${setText('In your library', `${plural(listIds('liked').length, 'liked song')}, ${plural(state.playlists.length, 'playlist')}, ${plural(state.savedArtists.length + state.savedSets.length, 'saved Audius item')}`)}</div>
-    ${actionRow('backup-export', 'download', 'Save backup', 'A file with your likes, playlists and saved artists.')}
-    ${actionRow('backup-import', 'import', 'Restore from backup', 'Adds a backup to this library. Nothing here is removed.')}
-    ${actionRow('clear-history', 'close', 'Clear listening history', plural(state.recent.length, 'track') + ' in Jump back in', { disabled: !state.recent.length })}
-    ${actionRow('clear-downloads', 'trash', 'Remove all downloads', `${plural(dl.length, 'track')}, ${mb(dl.reduce((n, o) => n + o.size, 0))}. They can be saved again when online.`, { disabled: !dl.length })}
-    <div class="set-row">${setText('Files on this device', `${plural(state.imports.length, 'file')}, ${mb(fileBytes)}. Manage them in Library.`)}</div>`,
-  'Your library lives only on this phone. A backup keeps it safe if you clear the app data or move to another phone. Device files and downloads are not in the backup.')}
+    ${actionRow('backup-export', 'Save backup', 'Likes, playlists and saved artists, to Documents.')}
+    ${actionRow('backup-import', 'Restore from backup', 'Adds to this library. Nothing is removed.')}
+    ${actionRow('clear-history', 'Clear listening history', plural(state.recent.length, 'track'), { disabled: !state.recent.length })}
+    ${actionRow('clear-downloads', 'Remove all downloads', `${plural(dl.length, 'track')}, ${mb(dl.reduce((n, o) => n + o.size, 0))}`, { disabled: !dl.length })}
+    <div class="set-row">${setText('Files on this device', `${plural(state.imports.length, 'file')}, ${mb(fileBytes)}`)}</div>`,
+  'Your library lives only on this phone. A backup keeps it if you clear the app data or change phones. Files and downloads are not in it.')}
 
   ${group('danger', `
-    ${actionRow('clear-data', 'trash', 'Clear my library', 'Deletes likes, playlists, saved items, history, downloads and imported files. Settings and account stay.', { danger: true })}
-    ${actionRow('delete-account', 'trash', 'Delete account', 'Removes this account and everything in it from this device.', { danger: true })}`,
-  'These cannot be undone. Save a backup first if you may want your library back.')}
+    ${actionRow('clear-data', 'Clear my library', 'Settings and account stay.', { danger: true })}
+    ${actionRow('delete-account', 'Delete account', 'And everything in it.', { danger: true })}`,
+  'These cannot be undone. Save a backup first.')}
 
   ${group('about', `
     <div class="set-row">${setText('Version', 'Musikin 0.5.1 for Android')}</div>
-    <a class="set-row set-action" href="https://audius.co" target="_blank" rel="noopener"><span class="set-ic">${icon('wave')}</span>${setText('Music from Audius', 'An open platform where artists publish their own music. Musikin is not affiliated with Audius.')}${icon('external', 'set-chev')}</a>
-    <div class="set-row">${setText('Collections', 'Composed by a small synthesiser inside the app and rendered on your device the first time you play them.')}</div>
-    <div class="set-row">${setText('Type', 'Fraunces and Hanken Grotesk, both open licence.')}</div>`)}
+    <a class="set-row set-action" href="https://audius.co" target="_blank" rel="noopener">${setText('Music from Audius', 'Artists publish their own music there. Musikin is not affiliated with Audius.')}${icon('external', 'set-chev')}</a>
+    ${jamendoOn ? `<a class="set-row set-action" href="https://www.jamendo.com" target="_blank" rel="noopener">${setText('Music from Jamendo', 'Creative Commons music, credited to its artists. Musikin is not affiliated with Jamendo.')}${icon('external', 'set-chev')}</a>` : ''}
+    <a class="set-row set-action" href="https://openverse.org" target="_blank" rel="noopener">${setText('Music from Openverse', 'Openly licensed music found across the web. Each track links to its source.')}${icon('external', 'set-chev')}</a>
+    <a class="set-row set-action" href="https://archive.org" target="_blank" rel="noopener">${setText('Music from the Internet Archive', 'Netlabel albums, live concerts and old records from its open collections.')}${icon('external', 'set-chev')}</a>
+    <a class="set-row set-action" href="https://www.radio-browser.info" target="_blank" rel="noopener">${setText('Radio from Radio Browser', 'A community directory of internet radio stations.')}${icon('external', 'set-chev')}</a>
+    <div class="set-row">${setText('Collections', 'Made by a small synthesiser in the app, on this phone.')}</div>
+    <div class="set-row">${setText('Type', 'Fraunces and Hanken Grotesk, open licence.')}</div>`)}
 
-  </div>
   </div>`;
 }
 
@@ -569,7 +632,7 @@ export function nowPlaying() {
   const liked = isLiked(t.id);
   const artistLink = t.artistId ? `<a href="#/artist/${esc(t.artistId)}" data-action="close-dialog">${esc(t.artist)}</a>` : esc(t.artist);
   const sub = t.collectionId ? `<a href="#/c/${t.collectionId}" data-action="close-dialog">${esc(getCollection(t.collectionId).title)}</a>`
-    : t.source === 'audius' ? `${artistLink}<span aria-hidden="true"> · </span><a href="${esc(t.url)}" target="_blank" rel="noopener">on Audius</a>`
+    : isRemote(t) ? `${artistLink}<span aria-hidden="true"> · </span><a href="${esc(t.url)}" target="_blank" rel="noopener">on ${sourceName(t)}</a>`
     : esc(t.artist);
   return `
   <div class="np-main">
@@ -583,8 +646,8 @@ export function nowPlaying() {
       <button class="icon-btn" data-action="row-menu" data-id="${esc(t.id)}" data-list="" data-removable="false" data-key="np-more" aria-label="More options for ${esc(t.title)}">${icon('more')}</button>
     </div>
     <div class="seek">
-      <input type="range" class="seek-range" data-seek min="0" max="${Math.round(player.duration) || 1}" step="1" value="${Math.round(player.time)}" aria-label="Seek" data-key="np-seek">
-      <div class="seek-times"><span data-time>${clock(player.time)}</span><span data-dur>${clock(player.duration)}</span></div>
+      <input type="range" class="seek-range" data-seek min="0" max="${Math.round(player.duration) || 1}" step="1" value="${Math.round(player.time)}" aria-label="Seek" data-key="np-seek"${t.live ? ' disabled' : ''}>
+      <div class="seek-times"><span data-time>${clock(player.time)}</span><span data-dur>${t.live ? 'Live' : clock(player.duration)}</span></div>
     </div>
     <div class="transport">
       <button class="icon-btn toggle${q.shuffle ? ' is-on' : ''}" data-action="shuffle" aria-pressed="${q.shuffle}" aria-label="Shuffle" data-key="np-shuffle">${icon('shuffle')}</button>
@@ -601,7 +664,7 @@ export function nowPlaying() {
   </div>
   <aside class="np-side" aria-label="Up next and more">
     ${upNext()}
-    ${t.source === 'audius' ? moreLike(t) : ''}
+    ${hasRadio(t) ? moreLike(t) : ''}
     ${t.artistId ? aboutArtist(t.artistId) : ''}
   </aside>`;
 }
@@ -623,8 +686,8 @@ function upNext() {
     ${rest.length ? `<ol class="rows">${rest.map((id, j) => {
       const r = getTrack(id);
       const i = q.pos + 1 + j;
-      return r ? `<li class="row"><button class="row-main" data-action="queue-jump" data-index="${i}" data-key="np-up-${i}" aria-label="Play ${esc(r.title)} now"><span class="row-art" aria-hidden="true">${trackArt(r, true)}</span><span class="row-text"><span class="row-title">${esc(r.title)}</span><span class="row-sub">${esc(r.artist)}</span></span><span class="row-dur">${clock(r.duration)}</span></button></li>` : '';
-    }).join('')}</ol>` : `<p class="muted np-none">${state.autoRadio && currentTrack()?.source === 'audius' ? 'Similar tracks play after this one.' : 'Playback stops after this track.'}</p>`}
+      return r ? `<li class="row"><button class="row-main" data-action="queue-jump" data-index="${i}" data-key="np-up-${i}" aria-label="Play ${esc(r.title)} now"><span class="row-art" aria-hidden="true">${trackArt(r, true)}</span><span class="row-text"><span class="row-title">${esc(r.title)}</span><span class="row-sub">${esc(r.artist)}</span></span><span class="row-dur">${durText(r)}</span></button></li>` : '';
+    }).join('')}</ol>` : `<p class="muted np-none">${state.autoRadio && hasRadio(currentTrack()) ? 'Similar tracks play after this one.' : 'Playback stops after this track.'}</p>`}
   </section>`;
 }
 
@@ -635,7 +698,7 @@ function moreLike(t) {
       // Skip what is already queued (after Start radio the two lists would repeat each other).
       const fresh = ids.filter((id) => !player.queue.list.includes(id)).slice(0, 5);
       return fresh.length ? trackRows(fresh, 'ids:' + fresh.join(','), { art: true }) : '<p class="muted np-none">Everything similar is already in your queue.</p>';
-    }, { none: ['No similar tracks', 'Audius has nothing close to this one right now.'] })}
+    }, { none: ['No similar tracks', `${hostOf(key)} has nothing close to this one right now.`] })}
   </section>`;
 }
 
@@ -668,6 +731,6 @@ export function queueView() {
   ${rest.length ? `<ol class="rows">${rest.map((id, j) => {
     const i = q.pos + 1 + j;
     const r = getTrack(id);
-    return `<li class="row">${grip('queue', i, r.title)}<button class="row-main" data-action="queue-jump" data-index="${i}" data-key="q-row-${i}" aria-label="Play ${esc(r.title)} now"><span class="row-num" aria-hidden="true">${j + 1}</span><span class="row-text"><span class="row-title">${esc(r.title)}</span><span class="row-sub">${esc(r.artist)}</span></span><span class="row-dur">${clock(r.duration)}</span></button><button class="icon-btn" data-action="queue-remove" data-index="${i}" data-key="q-rm-${i}" aria-label="Remove ${esc(r.title)} from queue">${icon('close')}</button></li>`;
+    return `<li class="row">${grip('queue', i, r.title)}<button class="row-main" data-action="queue-jump" data-index="${i}" data-key="q-row-${i}" aria-label="Play ${esc(r.title)} now"><span class="row-num" aria-hidden="true">${j + 1}</span><span class="row-text"><span class="row-title">${esc(r.title)}</span><span class="row-sub">${esc(r.artist)}</span></span><span class="row-dur">${durText(r)}</span></button><button class="icon-btn" data-action="queue-remove" data-index="${i}" data-key="q-rm-${i}" aria-label="Remove ${esc(r.title)} from queue">${icon('close')}</button></li>`;
   }).join('')}</ol>` : empty('Nothing next', q.repeat === 'all' ? 'Repeat is on, so the list starts again.' : 'Playback stops after this track.')}`;
 }

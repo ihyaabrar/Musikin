@@ -3,3 +3,5 @@ dist
 android/app/build
 tests/fixtures/test-account.json
 council-out/
+.env.local
+.env.*.local

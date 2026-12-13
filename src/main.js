@@ -13,6 +13,7 @@ import {
 import { importFiles, deleteImport, saveOffline, removeOffline, removeAllOffline, downloading, StorageFullError, loadOfflineArt } from './files.js';
 import { setBars, tick, onBack, share, openUrl, saveTextFile } from './native.js';
 import * as P from './player.js';
+import { iaItems } from './freemusic.js';
 import { onRemote, load as loadRemote, peek as peekRemote, markDead, artUrl } from './audius.js';
 import * as A from './auth.js';
 import { authScreen } from './authview.js';
@@ -114,7 +115,6 @@ function keepFocus(root, render) {
 function renderView({ keepScroll = true } = {}) {
   keepFocus(view, () => drawView(keepScroll));
   decorate(view);
-  if (route().name === 'settings') watchSettings();
 }
 
 function drawView(keepScroll) {
@@ -134,13 +134,14 @@ function drawView(keepScroll) {
     case 'p': html = V.playlist(id, reorderId === id); title = getPlaylist(id)?.name; break;
     case 'a': html = V.remoteList(id); title = V.remoteTitle(id); break;
     case 'artist': html = V.artist(id); title = (peekRemote('user:' + id)?.value || state.savedArtists.find((a) => a.id === id))?.name || 'Artist'; break;
+    case 'ia': html = V.archiveItem(id); title = iaItems.get(id)?.title || 'Internet Archive'; break;
     case 'ap': html = V.audiusSet(id); title = (peekRemote('set:' + id)?.value || state.savedSets.find((p) => p.id === id))?.name || 'Playlist'; break;
     default: html = V.notFound();
   }
   view.innerHTML = html;
   document.title = `${title || 'Not found'} · Musikin`;
   const section = name === 'c' || name === '' || (name === 'a' && id === 'trending') ? ''
-    : ['a', 'artist', 'ap'].includes(name) ? 'search'
+    : ['a', 'artist', 'ap', 'ia'].includes(name) ? 'search'
     : ['p', 'liked', 'imports', 'downloads'].includes(name) ? 'library' : name;
   document.querySelectorAll('[data-nav]').forEach((a) => {
     if (a.dataset.nav === section) a.setAttribute('aria-current', 'page');
@@ -150,29 +151,6 @@ function drawView(keepScroll) {
 }
 
 const motionOk = () => !state.reduceMotion && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-// Settings: the section list marks where the reader is, so the long page stays easy to scan.
-let setSpy;
-let spyHold = 0; // after a jump, the chosen section stays marked while the page scrolls there
-function markSection(id) {
-  view.querySelectorAll('.set-jump').forEach((b) => {
-    if (b.dataset.target !== id) return b.removeAttribute('aria-current');
-    b.setAttribute('aria-current', 'true');
-    const nav = b.parentElement; // phones: keep the active chip visible in the sideways row
-    if (nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: b.offsetLeft - nav.clientWidth / 2 + b.offsetWidth / 2, behavior: motionOk() ? 'smooth' : 'auto' });
-  });
-}
-function watchSettings() {
-  setSpy?.disconnect();
-  setSpy = new IntersectionObserver((entries) => {
-    const hit = entries.find((e) => e.isIntersecting);
-    if (!hit || Date.now() < spyHold) return;
-    // At the very bottom the last, short section cannot reach the top band: mark it anyway.
-    const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
-    markSection(atEnd ? [...view.querySelectorAll('.set')].at(-1).id : hit.target.id);
-  }, { rootMargin: '-15% 0px -75% 0px' });
-  view.querySelectorAll('.set').forEach((sec) => setSpy.observe(sec));
-}
 
 // After any render: retry dead artwork hosts, and tint headers from their artwork.
 function decorate(root) {
@@ -333,7 +311,10 @@ function searchRemote() {
   clearTimeout(searchTimer);
   const q = searchQuery.trim().toLowerCase();
   if (q.length < 2) return;
-  searchTimer = setTimeout(() => loadRemote(V.searchKey(searchTab, q)), 350);
+  searchTimer = setTimeout(() => {
+    loadRemote(V.searchKey(searchTab, q));
+    V.moreSearchKeys(q).forEach((key) => loadRemote(key));
+  }, 350);
 }
 
 // ---------- player UI ----------
@@ -377,7 +358,7 @@ function renderTime() {
       r.setAttribute('aria-valuetext', `${clock(time)} of ${clock(duration)}`);
     }
     npDialog.querySelector('[data-time]').textContent = clock(time);
-    npDialog.querySelector('[data-dur]').textContent = clock(duration);
+    npDialog.querySelector('[data-dur]').textContent = P.currentTrack()?.live ? 'Live' : clock(duration);
   }
 }
 
@@ -390,9 +371,9 @@ function renderPlayer() {
   if (status && fresh) { fresh.replaceWith(status); if (status.textContent !== fresh.textContent) status.textContent = fresh.textContent; }
   // The player takes its tint from the track: sampled artwork, or the generated cover's colour.
   const t = P.currentTrack();
-  const art = t?.source === 'audius' && state.artwork ? artUrl(t.art, t.mirrors) : '';
+  const art = V.tintable(t) && state.artwork ? artUrl(t.art, t.mirrors) : '';
   npDialog.style.setProperty('--tint', hexTint($('#np-body .np-art svg rect')?.getAttribute('fill') || ''));
-  if (art) { npDialog.dataset.tintSrc = art; npDialog.dataset.tintMirrors = t.mirrors.join(' '); applyTint(npDialog); } else delete npDialog.dataset.tintSrc;
+  if (art) { npDialog.dataset.tintSrc = art; npDialog.dataset.tintMirrors = (t.mirrors || []).join(' '); applyTint(npDialog); } else delete npDialog.dataset.tintSrc;
   decorate($('#np-body'));
   renderTime();
 }
@@ -428,7 +409,7 @@ subscribe(() => { refresh(); renderMini(); });
 
 // An Audius list that runs out continues with similar tracks, when the setting allows it.
 P.setQueueEnd(async (t) => {
-  if (!state.autoRadio || t?.source !== 'audius' || !navigator.onLine) return [];
+  if (!state.autoRadio || !V.hasRadio(t) || !navigator.onLine) return [];
   return (await loadRemote('radio:' + t.id)).ids.slice(0, 15);
 });
 onRemote(() => refresh());
@@ -521,11 +502,12 @@ function openRowMenu(id, listKey, removable) {
       ${removable ? opt('menu-remove', 'close', 'Remove from this playlist') : ''}
       ${t.collectionId && listKey !== 'c:' + t.collectionId ? `<a class="menu-item" href="#/c/${t.collectionId}" data-action="close-dialog">${icon('library')}Go to collection</a>` : ''}
       ${t.source === 'file' ? opt('menu-delete-file', 'trash', 'Delete from this device') : ''}
-      ${t.source === 'audius' ? opt('radio', 'radio', 'Start radio') : ''}
+      ${V.hasRadio(t) ? opt('radio', 'radio', 'Start radio') : ''}
       ${t.artistId && route().name !== 'artist' ? `<a class="menu-item" href="#/artist/${esc(t.artistId)}" data-action="close-dialog">${icon('user')}Go to artist</a>` : ''}
       ${t.source === 'audius' ? offlineOption(t) : ''}
-      ${t.source === 'audius' && t.url ? opt('menu-share', 'share', 'Share') : ''}
-      ${t.source === 'audius' ? `<a class="menu-item" href="${esc(t.url)}" target="_blank" rel="noopener">${icon('external')}Open on Audius</a>` : ''}
+      ${t.source === 'jamendo' ? '<p class="menu-note">Jamendo tracks stream only. Jamendo does not allow saving them for offline.</p>' : ''}
+      ${V.isRemote(t) && t.url ? opt('menu-share', 'share', 'Share') : ''}
+      ${V.isRemote(t) ? `<a class="menu-item" href="${esc(t.url)}" target="_blank" rel="noopener">${icon('external')}Open on ${V.sourceName(t)}</a>` : ''}
       <button class="menu-item menu-cancel" data-action="close-dialog">Cancel</button>
     </div>`;
   menuDialog.setAttribute('aria-label', 'Track options'); // the move menu renames it
@@ -796,15 +778,6 @@ const actions = {
     clearLibrary();
     location.hash = '#/';
     location.reload();
-  },
-  'set-jump': (el) => {
-    const h = document.getElementById(el.dataset.target)?.querySelector('.set-h');
-    if (!h) return;
-    h.tabIndex = -1;
-    h.focus({ preventScroll: true }); // keyboard and screen reader users land on the section
-    h.closest('.set').scrollIntoView({ behavior: motionOk() ? 'smooth' : 'auto', block: 'start' });
-    spyHold = Date.now() + 1000;
-    markSection(el.dataset.target);
   },
   'clear-history': () => {
     const before = state.recent.slice();
@@ -1182,8 +1155,8 @@ function startApp(email, opts = {}) {
   appRoot.hidden = false;
   applyTheme();
   P.applyPrefs();
-  P.restoreQueue();
   renderView({ keepScroll: false });
+  P.restoreQueue(); // after the first render: its refresh expects the page (and search results) to exist
   enterPage();
   renderMini();
   view.focus({ preventScroll: true });

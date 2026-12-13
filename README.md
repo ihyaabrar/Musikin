@@ -21,6 +21,8 @@
 
 **Listen**
 - Stream trending, genre and search results from [Audius](https://audius.co), an open platform where artists publish their own music.
+- More free music in search, no key needed: openly licensed tracks from [Openverse](https://openverse.org), netlabel albums, live concerts and old records from the [Internet Archive](https://archive.org), and live radio stations from [Radio Browser](https://www.radio-browser.info), with the most played stations in your region on Home.
+- Optionally, Creative Commons music from [Jamendo](https://www.jamendo.com) in search and on Home (stream only, see Build it).
 - Start a radio from any track, and let a list keep going with similar music when it ends.
 - Play generated collections, composed by a small synthesiser inside the app. They need no internet at all.
 - Import audio files from your phone. They stay on the phone.
@@ -74,6 +76,8 @@ cd android
 
 Or open the `android/` folder in Android Studio and press Run.
 
+Jamendo is optional. To turn it on, register a free app at [devportal.jamendo.com](https://devportal.jamendo.com), copy `.env.example` to `.env.local` and set `VITE_JAMENDO_CLIENT_ID`, then build again. Jamendo's API is for non-commercial use, and its terms allow streaming only, so Jamendo tracks are never saved for offline.
+
 The first time you open the app, make an account with any email and password. Accounts are local: they live only on the phone, and the password never leaves it.
 
 ## How it is built
@@ -83,7 +87,7 @@ The first time you open the app, make an account with any email and password. Ac
 | UI | Vanilla JavaScript in the Android WebView, no framework. A hash router and template strings. |
 | Bundler | [Vite](https://vite.dev) |
 | Native | [Capacitor](https://capacitorjs.com) 9: app (back button), system bars, haptics, share, browser (Custom Tabs), filesystem and media session |
-| Music | The public [Audius API](https://docs.audius.org) for streams, artists and playlists |
+| Music | The public [Audius API](https://docs.audius.org) for streams, artists and playlists; the [Jamendo API](https://developer.jamendo.com/v3.0) (optional) for Creative Commons tracks; the [Openverse](https://api.openverse.org/v1/), [Internet Archive](https://archive.org/developers/) and [Radio Browser](https://api.radio-browser.info) APIs |
 | Storage | `localStorage` for the library, IndexedDB for imported files and downloads |
 | Sign-in | Local accounts, passwords hashed with PBKDF2 through Web Crypto |
 
@@ -92,7 +96,9 @@ src/
   main.js      routes, actions and rendering
   views.js     every screen as a template
   player.js    playback, queue and lock-screen controls
-  audius.js    Audius API client with mirror fallback
+  audius.js    Audius API client with mirror fallback, and the shared remote-list cache
+  jamendo.js   Jamendo API client (optional, needs a client id)
+  freemusic.js Openverse, Internet Archive and Radio Browser clients (no key)
   store.js     the library, backup and restore
   files.js     imported files, downloads and saved artwork
   native.js    back button, system bars, haptics, share, Custom Tabs, files
@@ -102,6 +108,6 @@ tests/         unit tests for the queue, radio, store and auth
 
 ## Notes
 
-- Musikin is an independent project. It is not affiliated with Audius, and tracks belong to their artists.
+- Musikin is an independent project. It is not affiliated with Audius, Jamendo, Openverse, the Internet Archive or Radio Browser, and tracks belong to their artists.
 - Only tracks whose artist allows downloads can be saved for offline use.
 - Android only. There is no web or iOS version.

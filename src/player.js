@@ -39,6 +39,7 @@ function remember(id, url) {
 }
 
 async function urlFor(track) {
+  if (track.stream && track.source !== 'audius') return track.stream; // Jamendo, Openverse, Internet Archive, radio: stream only
   if (track.source === 'audius' && !state.offline[track.id]) return streamUrl(track.id); // streamed, the browser buffers it
   if (urlCache.has(track.id)) return urlCache.get(track.id);
   if (track.source === 'audius') {

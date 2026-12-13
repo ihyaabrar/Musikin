@@ -93,12 +93,12 @@ artwork off or unreadable, the generated cover's colour is used.
 - Full player on tablets in landscape (>= 1000px): the player on the left, and on the
   right Up next, More like this and About the artist. One column on phones.
 - Loading: skeletons in the shape of the rows or tiles that are coming.
-- Settings: grouped by category (Account, Appearance, Playback, Audius and data,
-  Library and backup, Delete data, About). Each group is an icon plus a serif
-  title over hairline rows: what it is on the left, the control on the right.
-  A section list jumps between groups: sticky chips on phones, a column beside
-  the settings from 1100px. Destructive rows are in the danger colour, together
-  in their own group.
+- Settings: an Android-style list grouped by category (Account, Appearance,
+  Playback, Audius and data, Library and backup, Delete data, About). Each group
+  is a small accent title over hairline rows on one left edge: what it is on the
+  left, the control on the right, every control the same width. Short
+  descriptions; a note under a group only when it needs one. No section list.
+  Destructive rows are in the danger colour, together in their own group.
 - Reordering: a grip handle on queue rows, and on playlist rows in Edit order
   mode (like and More hide there). Drag it; arrow keys still work for hardware
   keyboards and switch access.

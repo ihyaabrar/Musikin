@@ -1,5 +1,8 @@
 // Audius open API: full tracks from independent artists, no key needed.
 // Docs: https://docs.audius.org/developers/api
+import { jamendoTracks } from './jamendo.js';
+import { openverseSearch, openverseRelated, archiveSearch, archiveTracks, radioSearch, radioTop } from './freemusic.js';
+
 const API = 'https://api.audius.co/v1';
 const APP = 'musikin';
 
@@ -130,6 +133,19 @@ export function mixRadio(seedId, byGenre, byArtist, max = 30) {
   return out;
 }
 
+// The free sources share this cache. Their tracks live in remoteTracks too: j: Jamendo, o: Openverse,
+// i: Internet Archive, r: radio stations.
+const keep = (job) => job.then((list) => list.map((n) => {
+  remoteTracks.set(n.id, n);
+  return n.id;
+}));
+const jm = (path, query) => keep(jamendoTracks(path, query));
+function similar(id) {
+  if (id.startsWith('j:')) return jm('/tracks/similar', `id=${enc(id.slice(2))}&limit=25`);
+  if (id.startsWith('o:')) return keep(openverseRelated(id.slice(2)));
+  return radio(id, seedOf(id));
+}
+
 // Seed lookup lives with the caller (store.js knows saved tracks too).
 let seedOf = (id) => remoteTracks.get(id);
 export const setSeedLookup = (fn) => { seedOf = fn; };
@@ -147,7 +163,14 @@ function loader(key) {
     case 'foryou': return tracks(`/tracks/recommended?limit=20&genre=${enc(arg)}`);
     case 'artist': return tracks(`/users/${enc(arg)}/tracks?sort=plays&limit=20`);
     case 'pl': return tracks(`/playlists/${enc(arg)}/tracks`);
-    case 'radio': return radio(arg, seedOf(arg));
+    case 'radio': return similar(arg);
+    case 'jm-popular': return jm('/tracks/', 'order=popularity_week&limit=30');
+    case 'jm-search': return jm('/tracks/', `search=${enc(arg)}&limit=30`);
+    case 'ov-search': return keep(openverseSearch(arg));
+    case 'ia-search': return archiveSearch(arg);
+    case 'ia': return keep(archiveTracks(arg));
+    case 'rb-search': return keep(radioSearch(arg));
+    case 'rb-top': return keep(radioTop(arg));
     case 'user': return get(`/users/${enc(arg)}`).then(normArtist);
     case 'related': return get(`/users/${enc(arg)}/related?limit=12`).then((d) => d.filter((u) => !u.is_deactivated).map(normArtist));
     case 'sets': return Promise.all([

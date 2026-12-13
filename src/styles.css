@@ -17,10 +17,11 @@
   --r-md: 10px;
   --tab-h: 64px;
   --mini-h: 68px;
-  --safe-t: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
-  --safe-b: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
-  --safe-l: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
-  --safe-r: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  /* --app-inset-* come from MainActivity (what really overlaps the WebView); then Capacitor's, then the browser's. */
+  --safe-t: var(--app-inset-top, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+  --safe-b: var(--app-inset-bottom, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  --safe-l: var(--app-inset-left, var(--safe-area-inset-left, env(safe-area-inset-left, 0px)));
+  --safe-r: var(--app-inset-right, var(--safe-area-inset-right, env(safe-area-inset-right, 0px)));
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --tint-l: 88%; /* checked: muted and accent text stay AA on any hue at full tint */
   color-scheme: light;
@@ -471,62 +472,35 @@ body.typing .tabs, body.typing .mini { display: none; }
 }
 
 /* ---------- settings ---------- */
-/* Grouped like DESIGN.md asks: hairline rows on the page, no boxed cards. Each group has an
-   icon and a serif title so the long page scans by category; the section list jumps between them. */
-.set-layout { max-width: 980px; }
-.set-nav {
-  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
-  margin: -8px calc(-16px - var(--safe-r)) 20px calc(-16px - var(--safe-l)); padding: 8px calc(16px + var(--safe-r)) 8px calc(16px + var(--safe-l));
-  position: sticky; top: var(--safe-t); z-index: 2; background: var(--bg); border-bottom: 1px solid var(--border);
-}
-.set-nav::-webkit-scrollbar { display: none; }
-.set-jump {
-  display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 44px; padding: 0 14px;
-  font: inherit; font-size: 14px; color: var(--muted); background: none; cursor: pointer;
-  border: 1px solid var(--border-input); border-radius: 22px;
-}
-.set-jump .icon { width: 18px; height: 18px; }
-.set-jump:active { color: var(--text); background: var(--hover); }
-.set-jump[aria-current='true'] { color: var(--bg); background: var(--text); border-color: var(--text); } /* filled, not only coloured */
-.set { scroll-margin-top: calc(var(--safe-t) + 80px); margin-bottom: 40px; }
-.set-h { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font: 400 22px/1.2 var(--serif); outline-offset: 4px; }
-.set-h .icon { width: 22px; height: 22px; color: var(--accent); }
-.set-intro { margin: 0 0 4px; font-size: 13px; color: var(--muted); max-width: 60ch; }
-.set-list { border-top: 1px solid var(--border); margin-top: 10px; }
+/* Android-style list: a small accent title per group, hairline rows on one left edge,
+   the control on the right, a note under the group when it needs one. */
+.set-layout { max-width: 640px; }
+.set { margin-bottom: 28px; }
+.set-h { margin: 0 0 4px; font: 600 14px/1.3 var(--sans); letter-spacing: 0.01em; color: var(--accent); }
+.set-list { border-top: 1px solid var(--border); }
+.set-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); max-width: 60ch; }
 .set-row, .switch-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; padding: 10px 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding: 12px 0;
   border-bottom: 1px solid var(--border); width: 100%; font: inherit; color: inherit; text-align: left; text-decoration: none;
 }
 label.set-row, .switch-row { cursor: pointer; }
-.set-row > .switch-text { flex: 1; }
-.set-row select, .set-row input[type='range'] { flex: none; }
-.set-row input[type='range'] { width: 140px; accent-color: var(--accent); }
-.set-row-wrap { flex-wrap: wrap; }
-.set-row-wrap .radios { margin-left: auto; }
+.set-row > .switch-text, .switch-row > .switch-text { flex: 1; }
+/* Every right-hand control is one width, so the column lines up. */
+.set-row select, .set-row input[type='range'] { flex: none; width: 132px; }
+.set-row input[type='range'] { accent-color: var(--accent); }
+.set-row-wrap { flex-direction: column; align-items: stretch; gap: 10px; }
+.set-row-wrap .radios { display: grid; grid-template-columns: repeat(3, 1fr); }
+.set-row-wrap .radio { justify-content: center; padding: 0 8px; }
 .set-action { background: none; border-width: 0 0 1px; cursor: pointer; }
 .set-action:active:not(:disabled) { background: var(--hover); }
 .set-action:disabled { cursor: default; }
-.set-action:disabled .set-ic, .set-action:disabled .set-chev { opacity: .45; } /* text keeps full contrast; the row says why (0 tracks) */
-.set-action.is-danger, .set-action.is-danger .switch-desc { color: var(--danger); }
-.set-ic { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--r-sm); background: var(--hover); color: var(--muted); }
-.set-ic .icon { width: 20px; height: 20px; }
-.is-danger .set-ic { color: var(--danger); }
+.set-action:disabled .set-chev { opacity: .45; } /* text keeps full contrast; the row says why (0 tracks) */
+.set-action.is-danger .switch-label, .set-action.is-danger .set-chev { color: var(--danger); }
 .set-chev { width: 18px; height: 18px; flex: none; color: var(--muted); }
-.set-profile { justify-content: flex-start; min-height: 80px; }
+.set-profile { justify-content: flex-start; min-height: 76px; }
 .avatar {
-  display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 50%;
-  background: #1b2b4b; color: #ffffff; font: 400 22px/1 var(--serif);
-}
-@media (min-width: 900px) {
-  .set-nav { margin: 0 0 24px; padding: 8px 0; }
-}
-/* Wide screens: the section list becomes a column beside the settings and stays in view. */
-@media (min-width: 1100px) {
-  .set-layout { display: grid; grid-template-columns: 200px minmax(0, 640px); gap: 48px; align-items: start; }
-  .set-nav { flex-direction: column; gap: 2px; margin: 0; padding: 0; border: 0; top: 40px; }
-  .set-jump { border: 0; border-radius: var(--r-sm); padding: 0 10px; }
-  .set-jump[aria-current='true'] { background: var(--text); }
-  .set { scroll-margin-top: 40px; }
+  display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%;
+  background: #1b2b4b; color: #ffffff; font: 400 20px/1 var(--serif);
 }
 .switch-text { display: flex; flex-direction: column; min-width: 0; }
 .switch-label { font-weight: 500; }
@@ -597,7 +571,7 @@ dialog:not([open])::backdrop { opacity: 0; }
   position: relative; z-index: 9; margin: 0; padding: calc(10px + var(--safe-t)) calc(16px + var(--safe-r)) 10px calc(16px + var(--safe-l));
   background: #1b2b4b; color: #ffffff; font-size: 13px; font-weight: 500; text-align: center;
 }
-/* The banner scrolls with the page (a sticky one hid the Settings section list); it already clears the status bar. */
+/* The banner scrolls with the page and already clears the status bar. */
 .offline-bar:not([hidden]) + main { padding-top: 24px; }
 .saved { display: inline-flex; vertical-align: -2px; margin-right: 4px; color: var(--accent); }
 .saved .icon { width: 13px; height: 13px; }
