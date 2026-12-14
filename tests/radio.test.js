@@ -51,3 +51,14 @@ test('coverOf keeps covers that name the searched song', async () => {
   assert.equal(coverOf('hati hati di jalan', { title: 'Hati-Hati di Jalan (Cover)', artist: 'Ana' }), true);
   assert.equal(coverOf('perfect', { title: 'Perfect (Remix)', artist: 'DJ' }), false);
 });
+
+test('a mood loads tracks by Audius mood and genre tags, not by title', async () => {
+  const calls = [];
+  globalThis.fetch = async (url) => { calls.push(String(url)); return { ok: true, json: async () => ({ data: [] }) }; };
+  const { load, MOODS } = await import('../src/audius.js');
+  await load('mood:chill');
+  assert.ok(calls.some((u) => u.includes('/tracks/search?query=&sort_method=popular') && u.includes(MOODS.chill)));
+  const n = calls.length;
+  assert.equal((await load('mood:constructor')).status, 'ready');
+  assert.equal(calls.length, n);
+});

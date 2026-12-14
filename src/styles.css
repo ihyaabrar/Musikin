@@ -326,7 +326,7 @@ body.has-mini main { padding-bottom: calc(var(--dock) + var(--mini-h) + 40px); }
 .mood {
   min-height: 128px; padding: 16px; border: 0; border-radius: var(--r-xl);
   text-align: left; vertical-align: top; display: flex; align-items: flex-end;
-  font: 600 20px/1.2 var(--head); cursor: pointer; color: #ffffff;
+  font: 600 20px/1.2 var(--head); cursor: pointer; color: #ffffff; text-decoration: none;
   box-shadow: 0 14px 28px -10px rgb(11 28 48 / 0.24);
   transition: transform 300ms var(--ease-out);
 }
@@ -883,3 +883,11 @@ img[data-mirrors].is-loaded { opacity: 1; }
 .set-chev { flex: none; color: var(--muted); }
 /* Library cards are narrow: the subtitle may take two lines instead of being cut. */
 .lib-item .row-sub { white-space: normal; overflow-wrap: anywhere; }
+
+/* Chart rows on Home: a rank, the song, and a search glyph, since a tap finds covers and versions. */
+.section-note { margin: -6px 0 12px; font-size: 13px; }
+.chart .row-main { gap: 14px; }
+.chart-num { flex: none; width: 28px; text-align: center; font: 700 18px/1 var(--head); color: var(--accent); font-variant-numeric: tabular-nums; }
+.chart-go { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--surface-low); color: var(--accent); }
+.chart-go .icon { width: 18px; height: 18px; }
+

@@ -25,7 +25,9 @@
 - Optionally, Creative Commons music from [Jamendo](https://www.jamendo.com) in search and on Home (stream only, see Build it).
 - Start a radio from any track, and let a list keep going with similar music when it ends.
 - Daily Discovery on Home: a radio mix seeded by one of your own tracks, a different one each day.
-- Mood shortcuts in Search (Chill, Focus, Night, Happy, Workout) that find music on every online source.
+- Top songs in Indonesia and the US from the Apple Music chart. The originals do not stream on Musikin, so a song opens a search for covers and versions by independent artists.
+- Hit radio: pop stations in Indonesia (Prambors, Jak FM and others) and Top 40 stations in the US play the original hits live.
+- Mood lists in Search (Chill, Focus, Night, Happy, Workout): the most played Audius tracks whose artists tagged them with a matching mood and genre, so a mood is not just a title search.
 - Import audio files from your phone. They stay on the phone.
 
 **Keep**
@@ -89,7 +91,7 @@ The first time you open the app, make an account with any email and password. Ac
 | UI | Vanilla JavaScript in the Android WebView, no framework. A hash router and template strings. |
 | Bundler | [Vite](https://vite.dev) |
 | Native | [Capacitor](https://capacitorjs.com) 9: app (back button), system bars, haptics, share, browser (Custom Tabs), filesystem and media session |
-| Music | The public [Audius API](https://docs.audius.org) for streams, artists and playlists; the [Jamendo API](https://developer.jamendo.com/v3.0) (optional) for Creative Commons tracks; the [Openverse](https://api.openverse.org/v1/), [Internet Archive](https://archive.org/developers/) and [Radio Browser](https://api.radio-browser.info) APIs |
+| Music | The public [Audius API](https://docs.audius.org) for streams, artists and playlists; the [Jamendo API](https://developer.jamendo.com/v3.0) (optional) for Creative Commons tracks; the [Openverse](https://api.openverse.org/v1/), [Internet Archive](https://archive.org/developers/) and [Radio Browser](https://api.radio-browser.info) APIs; the [Apple Music chart feed](https://rss.marketingtools.apple.com) for song names only, read through Capacitor's native HTTP because the feed sends no CORS header |
 | Storage | `localStorage` for the library, IndexedDB for imported files and downloads |
 | Sign-in | Local accounts, passwords hashed with PBKDF2 through Web Crypto |
 
@@ -112,6 +114,6 @@ tests/         unit tests for the queue, radio, artwork fallback, store, auth an
 
 ## Notes
 
-- Musikin is an independent project. It is not affiliated with Audius, Jamendo, Openverse, the Internet Archive or Radio Browser, and tracks belong to their artists.
+- Musikin is an independent project. It is not affiliated with Audius, Jamendo, Openverse, the Internet Archive, Radio Browser or Apple, and tracks belong to their artists.
 - Only tracks whose artist allows downloads can be saved for offline use.
 - Android only. There is no web or iOS version.

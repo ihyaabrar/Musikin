@@ -51,8 +51,9 @@ export function trackArt(t, small = false) {
 }
 
 
-const REMOTE_TITLES = { trending: 'Trending this week', underground: 'Underground trending', 'jm-popular': 'Popular on Jamendo', [RADIO_TOP]: 'Live radio' };
-export const remoteTitle = (key) => REMOTE_TITLES[key] || key.slice(6);
+const REMOTE_TITLES = { trending: 'Trending this week', underground: 'Underground trending', 'jm-popular': 'Popular on Jamendo', [RADIO_TOP]: 'Live radio', 'rb-hits:ID': 'Hit radio Indonesia', 'rb-hits:US': 'Top 40 radio in the US' };
+const MOOD_SUBS = { chill: 'Easygoing jazz, acoustic and lo-fi.', focus: 'Calm ambient, lo-fi and soundtrack music to work to.', night: 'Brooding R&B, deep house and late electronic.', happy: 'Upbeat pop, funk and disco.', workout: 'Energizing electronic, hip-hop and drum and bass.' };
+export const remoteTitle = (key) => REMOTE_TITLES[key] || (key.startsWith('mood:') ? key[5].toUpperCase() + key.slice(6) : key.slice(6));
 
 export const listCover = (key) => {
   if (key.startsWith('au:')) {
@@ -98,7 +99,7 @@ function ensure(key) {
 
 // Placeholder shaped like what is coming, so the page does not jump when it arrives.
 // Which service a list key loads from, for loading and error messages.
-const HOSTS = { jm: 'Jamendo', j: 'Jamendo', ov: 'Openverse', o: 'Openverse', ia: 'Internet Archive', rb: 'Radio Browser' };
+const HOSTS = { jm: 'Jamendo', j: 'Jamendo', ov: 'Openverse', o: 'Openverse', ia: 'Internet Archive', rb: 'Radio Browser', chart: 'Apple Music' };
 const hostOf = (key) => HOSTS[key.replace(/^(au:)?(radio:)?/, '').split(/[-:]/)[0]] || 'Audius';
 
 function skeleton(kind = 'rows', n = 5, host = 'Audius') {
@@ -243,9 +244,40 @@ function because() {
   </section>` : '';
 }
 
+// The most played songs in a country, from the Apple Music chart. The originals do not stream on
+// Musikin, so a song opens a search for covers and versions; hit radio below plays the originals live.
+function chartRows(songs) {
+  return `<ol class="rows chart">${songs.slice(0, 10).map((s, i) => `<li class="row">
+      <button class="row-main" data-action="find-song" data-q="${esc(s.query)}" data-key="chart-${esc(s.query)}" aria-label="${i + 1}. ${esc(s.title)}, ${esc(s.artist)}. Find covers and versions">
+        <span class="chart-num" aria-hidden="true">${i + 1}</span>
+        <span class="row-text"><span class="row-title">${esc(s.title)}</span><span class="row-sub">${esc(s.artist)}</span></span>
+        <span class="chart-go" aria-hidden="true">${icon('search')}</span>
+      </button>
+    </li>`).join('')}</ol>`;
+}
+function chartSection(country, title) {
+  const key = 'chart:' + country;
+  if (peek(key)?.status === 'error') return ''; // the chart is a bonus: no error panel on Home
+  return `<section class="section" aria-labelledby="chart-${country}-h">
+    <h2 class="section-h" id="chart-${country}-h">${title}</h2>
+    <p class="muted section-note">From the Apple Music chart. Tap a song to find covers and versions.</p>
+    ${remoteBlock(key, chartRows, { none: null })}
+  </section>`;
+}
+function hitRadio(key, title) {
+  return `<section class="section" aria-labelledby="${key.replace(/\W/g, '')}-h">
+    <div class="section-row"><h2 class="section-h" id="${key.replace(/\W/g, '')}-h">${title}</h2><a class="link" href="#/a/${encodeURIComponent(key)}">Show all</a></div>
+    ${remoteBlock(key, (ids) => trackRows(ids.slice(0, 5), 'au:' + key), { none: null })}
+  </section>`;
+}
+
 function homeAudius() {
   // The hero above already shows the week's first track (when online), so the shelf starts at the second.
-  return `<section class="section" aria-labelledby="trend-h">
+  return `${chartSection('id', 'Top songs in Indonesia')}
+  ${hitRadio('rb-hits:ID', 'Hit radio Indonesia')}
+  ${chartSection('us', 'Top songs in the US')}
+  ${hitRadio('rb-hits:US', 'Top 40 radio in the US')}
+  <section class="section" aria-labelledby="trend-h">
     <div class="section-row"><h2 class="section-h" id="trend-h">Trending on Audius</h2><a class="link" href="#/a/trending">Show all</a></div>
     ${remoteBlock('trending', (ids) => trackRows(ids.slice(0, 7), 'au:trending', { from: navigator.onLine ? 1 : 0 }))}
   </section>
@@ -340,7 +372,7 @@ export function searchResults(query, tab = 'tracks') {
     <div class="chips recent-q">${state.recentSearches.map((t, i) => `<button class="chip" data-action="search-again" data-q="${esc(t)}" data-key="recent-q-${i}">${icon('search')}${esc(t)}</button>`).join('')}</div>` : '';
     return `<p class="muted search-note">Big-label originals are not on Musikin. Search a song to find covers and versions by independent artists.</p>
     ${recent}<h2 class="section-h${recent ? ' section-gap' : ''}">Browse by mood</h2>
-    <div class="moods">${MOODS.map((m, i) => `<button class="mood mood-${i}" data-action="mood" data-mood="${esc(m)}" data-key="mood-${i}">${moodDeco(m)}<span>${esc(m)}</span></button>`).join('')}</div>
+    <div class="moods">${MOODS.map((m, i) => `<a class="mood mood-${i}" href="#/a/mood:${m.toLowerCase()}" data-key="mood-${i}">${moodDeco(m)}<span>${esc(m)}</span></a>`).join('')}</div>
     <h2 class="section-h section-gap">Genres on Audius</h2>
     <div class="genres">${GENRES.map((g) => `<a class="genre" href="#/a/${encodeURIComponent('genre:' + g)}">${esc(g)}</a>`).join('')}<a class="genre genre-alt" href="#/a/underground">Underground trending</a>${jamendoOn ? '<a class="genre genre-alt" href="#/a/jm-popular">Popular on Jamendo</a>' : ''}<a class="genre genre-alt" href="#/a/${encodeURIComponent(RADIO_TOP)}">Live radio</a></div>`;
   }
@@ -468,12 +500,12 @@ export function downloads() {
 
 // S11 Audius list (trending or a genre)
 export function remoteList(key) {
-  if (!REMOTE_TITLES[key] && !(key.startsWith('genre:') && GENRES.includes(key.slice(6)))) return notFound();
+  if (!REMOTE_TITLES[key] && !(key.startsWith('genre:') && GENRES.includes(key.slice(6))) && !(key.startsWith('mood:') && Object.hasOwn(MOOD_SUBS, key.slice(5)))) return notFound();
   if (key === 'jm-popular' && !jamendoOn) return notFound();
   if (key.startsWith('rb-top:') && key !== RADIO_TOP) return notFound();
   ensure(key);
-  const subs = { trending: 'The most played tracks on Audius this week.', underground: 'Rising tracks from artists with smaller followings.', 'jm-popular': 'The most popular Creative Commons tracks on Jamendo this week.', [RADIO_TOP]: 'The most played stations in your region, live.' };
-  return detailHead({ key: 'au:' + key, kind: `On ${hostOf(key)}`, title: remoteTitle(key), sub: subs[key] || 'Popular this month in this genre.' })
+  const subs = { trending: 'The most played tracks on Audius this week.', underground: 'Rising tracks from artists with smaller followings.', 'jm-popular': 'The most popular Creative Commons tracks on Jamendo this week.', [RADIO_TOP]: 'The most played stations in your region, live.', 'rb-hits:ID': 'Pop stations in Indonesia playing the hits, live.', 'rb-hits:US': 'Top 40 stations in the US playing the hits, live.' };
+  return detailHead({ key: 'au:' + key, kind: `On ${hostOf(key)}`, title: remoteTitle(key), sub: subs[key] || (key.startsWith('mood:') ? `${MOOD_SUBS[key.slice(5)]} Picked by how artists tag their tracks.` : 'Popular this month in this genre.') })
     + remoteBlock(key, (ids) => trackRows(ids, 'au:' + key))
     + credit(key.startsWith('jm-') ? 'jamendo' : key.startsWith('rb-') ? 'radio' : 'audius');
 }

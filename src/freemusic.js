@@ -4,6 +4,10 @@
 //   Archive, the Great 78 Project). Open uploads are left out because many are not the uploader's to share.
 // - Radio Browser: a community directory of internet radio stations (live streams, https only).
 // Everything streams. Musikin credits the creator and links each track to its source page.
+// - Apple Music charts: only the names of the most played songs in a country. Nothing of Apple's
+//   plays in Musikin; a chart song opens a search for covers and versions.
+
+import { CapacitorHttp } from '@capacitor/core';
 
 const enc = encodeURIComponent;
 async function json(url) {
@@ -148,9 +152,33 @@ const playableStation = (s) => https(s.url_resolved) && !s.hls && s.lastcheckok 
 const stations = (list, n) => list.filter(playableStation).slice(0, n).map(normStation);
 const RB_QUERY = 'is_https=true&hidebroken=true&order=clickcount&reverse=true';
 
+// Stations that play the hits themselves, original recordings, live: pop radio in Indonesia
+// (Prambors, Jak FM and the like), Top 40 stations elsewhere. Worldwide "top 40" is mostly keyword spam.
+export const radioHits = (country) => rb(`/json/stations/search?countrycode=${enc(country)}&tag=${country === 'ID' ? 'pop' : 'top%2040'}&${RB_QUERY}&limit=40`).then((l) => stations(l, 20));
+
 export const radioSearch = (q) => rb(`/json/stations/search?name=${enc(q)}&${RB_QUERY}&limit=40`).then((l) => stations(l, 20));
 // The most played stations in a country (two-letter code), or worldwide when the country has none.
 export async function radioTop(country = '') {
   const list = stations(await rb(`/json/stations/search?${country ? `countrycode=${enc(country)}&` : ''}${RB_QUERY}&limit=60`), 30);
   return list.length || !country ? list : radioTop('');
+}
+
+// ---------- Apple Music charts ----------
+// A chart song as a search: its title without "(feat. ...)" or "(Single Version)". Pure, tested.
+export const chartQuery = (title = '') => title.replace(/\s*[([][^)\]]*[)\]]/g, '').trim() || title.trim();
+export const normChart = (d) => (d?.feed?.results || []).filter((s) => s?.name).map((s) => ({ title: s.name, artist: s.artistName || '', query: chartQuery(s.name) }));
+
+// The feed sends no CORS header, so it goes through Capacitor's native HTTP on Android.
+// shortcut: a desktop browser falls back to fetch and is blocked, so the chart only shows in the app.
+export async function topSongs(country) {
+  const url = `https://rss.marketingtools.apple.com/api/v2/${enc(country)}/music/most-played/25/songs.json`;
+  let last;
+  for (let i = 0; i < 2; i++) { // the feed answers 502 now and then
+    try {
+      const res = await CapacitorHttp.get({ url });
+      if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+      return normChart(typeof res.data === 'string' ? JSON.parse(res.data) : res.data);
+    } catch (err) { last = err; }
+  }
+  throw last;
 }

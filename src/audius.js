@@ -1,7 +1,7 @@
 // Audius open API: full tracks from independent artists, no key needed.
 // Docs: https://docs.audius.org/developers/api
 import { jamendoTracks } from './jamendo.js';
-import { openverseSearch, openverseRelated, archiveSearch, archiveTracks, radioSearch, radioTop } from './freemusic.js';
+import { openverseSearch, openverseRelated, archiveSearch, archiveTracks, radioSearch, radioTop, radioHits, topSongs } from './freemusic.js';
 
 const API = 'https://api.audius.co/v1';
 const APP = 'musikin';
@@ -98,6 +98,16 @@ async function get(path) {
   return (await res.json()).data ?? [];
 }
 
+// A mood is the moods and genres artists tag their tracks with on Audius, most played first,
+// not titles that happen to contain the word.
+export const MOODS = {
+  chill: 'mood=Easygoing&mood=Peaceful&mood=Tender&genre=Acoustic&genre=Downtempo&genre=Jazz&genre=Lo-Fi',
+  focus: 'mood=Peaceful&mood=Sophisticated&mood=Serious&genre=Ambient&genre=Lo-Fi&genre=Soundtrack',
+  night: 'mood=Brooding&mood=Sensual&mood=Cool&mood=Melancholy&genre=R%26B%2FSoul&genre=Deep%20House&genre=Downtempo&genre=Electronic',
+  happy: 'mood=Upbeat&mood=Excited&genre=Pop&genre=Funk&genre=Disco&genre=Dancehall',
+  workout: 'mood=Energizing&mood=Aggressive&mood=Fiery&mood=Empowering&genre=Electronic&genre=Hip-Hop%2FRap&genre=Drum%20%26%20Bass&genre=Trap&genre=House',
+};
+
 const playable = (t) => t && t.is_streamable !== false && !t.is_stream_gated && !t.is_delete;
 
 async function tracks(path) {
@@ -173,6 +183,7 @@ function loader(key) {
     case 'trending': return tracks('/tracks/trending?time=week&limit=30');
     case 'underground': return tracks('/tracks/trending/underground?limit=30');
     case 'genre': return tracks(`/tracks/trending?time=month&limit=40&genre=${enc(arg)}`);
+    case 'mood': return Object.hasOwn(MOODS, arg) ? tracks(`/tracks/search?query=&sort_method=popular&limit=40&${MOODS[arg]}`) : Promise.resolve([]);
     case 'search': return tracks(`/tracks/search?limit=30&query=${enc(arg)}`);
     case 'covers': return tracks(`/tracks/search?limit=50&query=${enc(arg + ' cover')}`).then((ids) => ids.filter((id) => coverOf(arg, remoteTracks.get(id))));
     case 'foryou': return tracks(`/tracks/recommended?limit=20&genre=${enc(arg)}`);
@@ -186,6 +197,8 @@ function loader(key) {
     case 'ia': return keep(archiveTracks(arg));
     case 'rb-search': return keep(radioSearch(arg));
     case 'rb-top': return keep(radioTop(arg));
+    case 'rb-hits': return keep(radioHits(arg));
+    case 'chart': return topSongs(arg);
     case 'user': return get(`/users/${enc(arg)}`).then(normArtist);
     case 'related': return get(`/users/${enc(arg)}/related?limit=12`).then((d) => d.filter((u) => !u.is_deactivated).map(normArtist));
     case 'sets': return Promise.all([

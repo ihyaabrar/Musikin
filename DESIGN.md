@@ -109,8 +109,13 @@ contrast is checked once instead of per artwork.
   the record peeking out and the title beside it; Play and Start radio on one
   line across the foot of the card on phones; no tilt), then Daily Discovery,
   then the user's own things
-  (Jump back in, Because you liked, Your playlists), then online shelves.
-  No footnotes on Home; each other screen has at most one credit.
+  (Jump back in, Because you liked, Your playlists), then online shelves:
+  Top songs in Indonesia (a numbered chart; a tap opens a search for covers),
+  Hit radio Indonesia, Top songs in the US, Top 40 radio in the US, then
+  Audius, Jamendo and live radio. No footnotes on Home, with one exception:
+  each chart says in one line that it comes from Apple Music and what a tap
+  does, because nothing in it plays directly. Each other screen has at most
+  one credit. A chart that fails to load is left out, not shown as an error.
 - Track lists are white rounded cards with a hairline, 8px apart: 48px cover,
   title, then "Artist · 3:24" with the length in mono. Inside an album the
   cover is left out. Radio rows show a LIVE badge, the country and tags.

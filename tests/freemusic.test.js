@@ -49,3 +49,14 @@ test('a station names its country and at most two tags', () => {
   assert.equal(s.artist, 'Indonesia, jazz, smooth');
   assert.equal(normStation({ stationuuid: 'u2' }).artist, 'Radio station');
 });
+
+test('a chart song becomes a search without feat. or version notes', async () => {
+  const { chartQuery, normChart } = await import('../src/freemusic.js');
+  assert.equal(chartQuery('Titik Nadir (feat. Monita Tahalea)'), 'Titik Nadir');
+  assert.equal(chartQuery('Last Christmas (Single Version)'), 'Last Christmas');
+  assert.equal(chartQuery('Teh Hijau'), 'Teh Hijau');
+  assert.equal(chartQuery('(Untitled)'), '(Untitled)');
+  const songs = normChart({ feed: { results: [{ name: 'Stuck', artistName: 'LANY' }, { artistName: 'no title' }] } });
+  assert.deepEqual(songs, [{ title: 'Stuck', artist: 'LANY', query: 'Stuck' }]);
+  assert.deepEqual(normChart(null), []);
+});

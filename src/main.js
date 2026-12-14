@@ -783,6 +783,13 @@ const actions = {
     $('#results').querySelector(`[data-tab="${searchTab}"]`)?.focus();
   },
   retry: (el) => loadRemote(el.dataset.list),
+  // A chart song on Home: search for it, results load while the Search page opens.
+  'find-song': (el) => {
+    searchQuery = el.dataset.q;
+    searchTab = 'tracks';
+    searchRemote();
+    location.hash = '#/search';
+  },
   'search-again': (el) => {
     searchQuery = el.dataset.q;
     $('#q').value = searchQuery;
@@ -790,12 +797,6 @@ const actions = {
     searchRemote();
   },
   'clear-searches': () => { update((s) => { s.recentSearches = []; }, { quiet: true }); renderResults(); $('#q').focus(); },
-  mood: (el) => {
-    searchQuery = el.dataset.mood;
-    $('#q').value = searchQuery;
-    renderResults();
-    searchRemote(); // no focus: the keyboard would cover the results
-  },
   'clear-data': async () => {
     if (!(await confirmAsk('Clear your library?', 'Likes, playlists, saved artists and albums, history, recent searches, downloads and imported files of this account will be deleted. Your settings and account stay. This cannot be undone.', 'Clear library'))) return;
     await removeAccountFiles();
