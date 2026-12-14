@@ -164,14 +164,38 @@ function similar(id) {
 let seedOf = (id) => remoteTracks.get(id);
 export const setSeedLookup = (fn) => { seedOf = fn; };
 
-// Full-length covers and other versions of a song, by what their uploaders call them. Pure, tested.
-export const isCover = (title = '') => /\b(cover|covered|versi|version|acoustic|akustik|piano|unplugged)\b/i.test(title);
-// Audius search is loose, so a cover must also name every main word of the search (title or artist).
+// Covers and other versions of a song, by what their uploaders call them: remixes, nightcore,
+// sped up or slowed edits, lo-fi and acoustic takes. "live" and "edit" are left out: too many
+// original titles use them. Pure, tested.
+const VERSION = '\\b(cover|covered|versi|version|acoustic|akustik|piano|unplugged|remix|rmx|remake|bootleg|mashup|nightcore|sped up|speed up|slowed|reverb|lo-?fi|instrumental)\\b';
+export const isCover = (title = '') => new RegExp(VERSION, 'i').test(title);
+// Words that sit next to a song's name in a version's title without being part of it.
+const FILLER = new RegExp(`${VERSION}|\\b(song|new|official|audio|video|lyrics?|tiktok|viral|full|ft|feat|prod|by)\\b|\\b\\d{4}\\b`, 'gi');
+const wordsOf = (x = '') => x.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
+// Audius search is loose, so a version must name the song. A short name ("Stuck", "About You") sits
+// inside other songs' titles, so one part of the title, split at " - " and outside brackets (they hold
+// credits, as in "Trap Queen (MMG Remix)"), must be the song itself; a longer name only has to appear
+// whole, in order ("Perfect - Ed Sheeran Cover").
 export function coverOf(query, t) {
   if (!t || !isCover(t.title)) return false;
-  const words = (x) => x.toLowerCase().split(/[^\p{L}\p{N}]+/u);
-  const have = new Set(words(`${t.title} ${t.artist}`)); // whole words: "jalanien" does not count as "jalan"
-  return words(query).filter((w) => w.length > 2).every((w) => have.has(w));
+  const q = wordsOf(query);
+  if (!q) return false;
+  if (q.split(' ').length >= 3) return ` ${wordsOf(`${t.title} ${t.artist}`)} `.includes(` ${q} `);
+  const parts = t.title.replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g, '|').split(/\s[-\u2013]\s|[|()[\]{}]/);
+  return parts.some((part) => wordsOf(part.replace(FILLER, ' ')) === q);
+}
+
+// Browse lists hold songs: no DJ sets or hour-long mixes, and each title by an artist once.
+const LONG = 20 * 60;
+export function songs(ids) {
+  const seen = new Set();
+  return ids.filter((id) => {
+    const t = remoteTracks.get(id);
+    const key = t && `${wordsOf(t.title)}|${wordsOf(t.artist)}`;
+    if (!t || t.duration > LONG || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 // Each cache key maps to one request. Track lists resolve to ids, the rest to objects.
@@ -180,16 +204,18 @@ function loader(key) {
   const kind = i < 0 ? key : key.slice(0, i);
   const arg = i < 0 ? '' : key.slice(i + 1);
   switch (kind) {
-    case 'trending': return tracks('/tracks/trending?time=week&limit=30');
-    case 'underground': return tracks('/tracks/trending/underground?limit=30');
-    case 'genre': return tracks(`/tracks/trending?time=month&limit=40&genre=${enc(arg)}`);
-    case 'mood': return Object.hasOwn(MOODS, arg) ? tracks(`/tracks/search?query=&sort_method=popular&limit=40&${MOODS[arg]}`) : Promise.resolve([]);
+    case 'trending': return tracks('/tracks/trending?time=week&limit=30').then(songs);
+    case 'underground': return tracks('/tracks/trending/underground?limit=30').then(songs);
+    case 'genre': return tracks(`/tracks/trending?time=month&limit=40&genre=${enc(arg)}`).then(songs);
+    case 'mood': return Object.hasOwn(MOODS, arg) ? tracks(`/tracks/search?query=&sort_method=popular&limit=40&${MOODS[arg]}`).then(songs) : Promise.resolve([]);
     case 'search': return tracks(`/tracks/search?limit=30&query=${enc(arg)}`);
-    case 'covers': return tracks(`/tracks/search?limit=50&query=${enc(arg + ' cover')}`).then((ids) => ids.filter((id) => coverOf(arg, remoteTracks.get(id))));
+    // The song's own search finds its remixes and nightcore edits; the cover search finds covers it ranks lower.
+    case 'covers': return Promise.all([arg, arg + ' cover'].map((q) => tracks(`/tracks/search?limit=50&query=${enc(q)}`)))
+      .then(([a, b]) => songs([...a, ...b].filter((id) => coverOf(arg, remoteTracks.get(id)))));
     case 'foryou': return tracks(`/tracks/recommended?limit=20&genre=${enc(arg)}`);
     case 'artist': return tracks(`/users/${enc(arg)}/tracks?sort=plays&limit=20`);
     case 'pl': return tracks(`/playlists/${enc(arg)}/tracks`);
-    case 'radio': return similar(arg);
+    case 'radio': return similar(arg).then(songs);
     case 'jm-popular': return jm('/tracks/', 'order=popularity_week&limit=30');
     case 'jm-search': return jm('/tracks/', `search=${enc(arg)}&limit=30`);
     case 'ov-search': return keep(openverseSearch(arg));

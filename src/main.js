@@ -390,6 +390,7 @@ function renderQueue() {
 let lastTrack = null;
 P.onPlayer((kind) => {
   if (kind === 'time') return renderTime();
+  if (kind === 'skip') { const t = P.currentTrack(); if (t) toast(`Skipped ${t.title}. It would not play.`); return; }
   document.body.classList.toggle('is-playing', P.player.status === 'playing');
   if (kind === 'sleep') {
     const el = view.querySelector('[data-sleep-text]');
@@ -943,7 +944,6 @@ function moveRow(list, from, to) {
 }
 
 // Drag by the handle. Pointer events cover mouse, pen and touch alike.
-// shortcut: no auto-scroll while dragging, so very long lists need two drags; add it if playlists grow long.
 let rowDrag = null;
 let dragMoved = false;
 
@@ -970,22 +970,46 @@ document.addEventListener('pointerdown', (e) => {
   if (!g || e.button > 0) return;
   e.preventDefault();
   g.setPointerCapture(e.pointerId);
-  rowDrag = { g, list: g.dataset.reorder, from: Number(g.dataset.index), to: Number(g.dataset.index), ol: g.closest('ol'), mark: null, y0: e.clientY };
+  rowDrag = { g, list: g.dataset.reorder, from: Number(g.dataset.index), to: Number(g.dataset.index), ol: g.closest('ol'), mark: null, y0: e.clientY, box: scrollBox(g.closest('ol')), edge: 0 };
   dragMoved = false;
   dragging = true; // hold re-renders until the drop
   g.closest('li').classList.add('is-dragging');
 });
+// The list a row sits in scrolls in a sheet (the queue) or with the page.
+function scrollBox(el) {
+  for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+    if (n.scrollHeight > n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY)) return n;
+  }
+  return null;
+}
+// Held near the top or bottom edge, the list scrolls, so a row can cross a long list in one drag.
+function edgeScroll() {
+  if (!rowDrag?.edge) return;
+  (rowDrag.box || window).scrollBy(0, rowDrag.edge);
+  dragOver(rowDrag.x, rowDrag.y);
+  requestAnimationFrame(edgeScroll);
+}
 document.addEventListener('pointermove', (e) => {
   if (!rowDrag) return;
   if (Math.abs(e.clientY - rowDrag.y0) > 8) dragMoved = true; // a drag, not a tap: the click after it opens no menu
-  const li = document.elementFromPoint(e.clientX, e.clientY)?.closest('li');
+  const { box } = rowDrag;
+  const top = box ? box.getBoundingClientRect().top : 0;
+  const bottom = box ? box.getBoundingClientRect().bottom : ($('.dock')?.getBoundingClientRect().top || innerHeight);
+  const edge = e.clientY < top + 56 ? -10 : e.clientY > bottom - 56 ? 10 : 0;
+  const was = rowDrag.edge;
+  Object.assign(rowDrag, { x: e.clientX, y: e.clientY, edge });
+  if (edge && !was) requestAnimationFrame(edgeScroll);
+  dragOver(e.clientX, e.clientY);
+});
+function dragOver(x, y) {
+  const li = document.elementFromPoint(x, y)?.closest('li');
   const target = li?.parentElement === rowDrag.ol && li.querySelector('[data-reorder]');
   if (!target) return;
   rowDrag.mark?.classList.remove('drop-before', 'drop-after');
   rowDrag.to = Number(target.dataset.index);
   rowDrag.mark = li;
   if (rowDrag.to !== rowDrag.from) li.classList.add(rowDrag.to < rowDrag.from ? 'drop-before' : 'drop-after');
-});
+}
 function endRowDrag() {
   if (!rowDrag) return;
   const { g, list, from, to, mark } = rowDrag;

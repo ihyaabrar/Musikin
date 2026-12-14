@@ -245,10 +245,10 @@ function because() {
 }
 
 // The most played songs in a country, from the Apple Music chart. The originals do not stream on
-// Musikin, so a song opens a search for covers and versions; hit radio below plays the originals live.
+// Musikin, so a song opens a search for covers and remixes; hit radio below plays the originals live.
 function chartRows(songs) {
   return `<ol class="rows chart">${songs.slice(0, 10).map((s, i) => `<li class="row">
-      <button class="row-main" data-action="find-song" data-q="${esc(s.query)}" data-key="chart-${esc(s.query)}" aria-label="${i + 1}. ${esc(s.title)}, ${esc(s.artist)}. Find covers and versions">
+      <button class="row-main" data-action="find-song" data-q="${esc(s.query)}" data-key="chart-${esc(s.query)}" aria-label="${i + 1}. ${esc(s.title)}, ${esc(s.artist)}. Find covers and remixes">
         <span class="chart-num" aria-hidden="true">${i + 1}</span>
         <span class="row-text"><span class="row-title">${esc(s.title)}</span><span class="row-sub">${esc(s.artist)}</span></span>
         <span class="chart-go" aria-hidden="true">${icon('search')}</span>
@@ -260,7 +260,7 @@ function chartSection(country, title) {
   if (peek(key)?.status === 'error') return ''; // the chart is a bonus: no error panel on Home
   return `<section class="section" aria-labelledby="chart-${country}-h">
     <h2 class="section-h" id="chart-${country}-h">${title}</h2>
-    <p class="muted section-note">From the Apple Music chart. Tap a song to find covers and versions.</p>
+    <p class="muted section-note">From the Apple Music chart. Tap a song to find covers and remixes.</p>
     ${remoteBlock(key, chartRows, { none: null })}
   </section>`;
 }
@@ -331,7 +331,7 @@ function audiusResults(q, tab) {
         // Covers have their own section below, complete; the Audius list skips them so nothing shows twice.
         const cov = new Set(peek('covers:' + q)?.ids || []);
         const rest = ids.filter((id) => !cov.has(id));
-        return rest.length ? trackRows(rest, rest.length === ids.length ? 'au:' + key : 'ids:' + rest.join(',')) : '<p class="muted">Every Audius match is a cover, listed below.</p>';
+        return rest.length ? trackRows(rest, rest.length === ids.length ? 'au:' + key : 'ids:' + rest.join(',')) : '<p class="muted">Every Audius match is a cover or remix, listed below.</p>';
       }, { auto: false });
   return `<div class="section-row section-gap"><h2 class="section-h">From Audius</h2></div>
     <div class="tabs-inline" role="tablist" aria-label="Audius results">${SEARCH_TABS.map(([v, l]) => `<button role="tab" class="chip" data-action="search-tab" data-tab="${v}" data-key="stab-${v}" aria-selected="${tab === v}" aria-controls="audius-panel" tabindex="${tab === v ? 0 : -1}">${l}</button>`).join('')}</div>
@@ -355,14 +355,16 @@ function moreResults(q) {
     if (l?.status === 'ready' && !count(l)) { nothing.push(name); return ''; }
     return `<h2 class="section-h section-gap">${title}</h2>${remoteBlock(key, render, { auto: false, kind, none: null })}`;
   };
-  // Covers and versions first: the closest thing to a full-length hit song that free music has.
-  const html = part('Covers and versions', 'covers', 'covers:' + q)
+  // Covers, remixes and versions first: the closest thing to a full-length hit song that free music has.
+  const html = part('Covers, remixes and versions', 'covers or remixes', 'covers:' + q)
     + (jamendoOn ? part('From Jamendo', 'Jamendo tracks', 'jm-search:' + q) : '')
     + part('From Openverse', 'Openverse tracks', 'ov-search:' + q)
     + part('Albums and concerts on the Internet Archive', 'Internet Archive albums', 'ia-search:' + q, (list) => scroller('Internet Archive results', list.map(archiveTile)), 'tiles')
     + part('Radio stations', 'radio stations', 'rb-search:' + q);
   const list = new Intl.ListFormat('en', { type: 'disjunction' }).format(nothing);
-  return html + (nothing.length ? `<p class="muted search-none">No ${list} for this search.</p>` : '') + credit('audius', jamendoOn && 'jamendo', 'openverse', 'archive', 'radio');
+  // Most new Indonesian hits have no version on Audius yet; hit radio plays the originals.
+  const radio = nothing.includes('covers or remixes') ? ` <a href="#/a/rb-hits%3AID">Hit radio Indonesia</a> and <a href="#/a/rb-hits%3AUS">Top 40 radio</a> play the original hits live.` : '';
+  return html + (nothing.length ? `<p class="muted search-none">No ${list} for this search.${radio}</p>` : '') + credit('audius', jamendoOn && 'jamendo', 'openverse', 'archive', 'radio');
 }
 
 export function searchResults(query, tab = 'tracks') {
@@ -370,7 +372,7 @@ export function searchResults(query, tab = 'tracks') {
   if (!q) {
     const recent = state.recentSearches.length ? `<div class="section-row"><h2 class="section-h">Recent searches</h2><button class="link" data-action="clear-searches" data-key="clear-searches">Clear</button></div>
     <div class="chips recent-q">${state.recentSearches.map((t, i) => `<button class="chip" data-action="search-again" data-q="${esc(t)}" data-key="recent-q-${i}">${icon('search')}${esc(t)}</button>`).join('')}</div>` : '';
-    return `<p class="muted search-note">Big-label originals are not on Musikin. Search a song to find covers and versions by independent artists.</p>
+    return `<p class="muted search-note">Big-label originals are not on Musikin. Search a song to find covers and remixes by independent artists.</p>
     ${recent}<h2 class="section-h${recent ? ' section-gap' : ''}">Browse by mood</h2>
     <div class="moods">${MOODS.map((m, i) => `<a class="mood mood-${i}" href="#/a/mood:${m.toLowerCase()}" data-key="mood-${i}">${moodDeco(m)}<span>${esc(m)}</span></a>`).join('')}</div>
     <h2 class="section-h section-gap">Genres on Audius</h2>
@@ -690,7 +692,7 @@ export function settings({ email, since }) {
   'These cannot be undone. Save a backup first.')}
 
   ${group('about', `
-    <div class="set-row">${setText('Version', 'Musikin 0.6.0 for Android')}</div>
+    <div class="set-row">${setText('Version', 'Musikin 0.7.0 for Android')}</div>
     <a class="set-row set-action" href="https://audius.co" target="_blank" rel="noopener">${setText('Music from Audius', 'Artists publish their own music there. Musikin is not affiliated with Audius.')}${icon('external', 'set-chev')}</a>
     ${jamendoOn ? `<a class="set-row set-action" href="https://www.jamendo.com" target="_blank" rel="noopener">${setText('Music from Jamendo', 'Creative Commons music, credited to its artists. Musikin is not affiliated with Jamendo.')}${icon('external', 'set-chev')}</a>` : ''}
     <a class="set-row set-action" href="https://openverse.org" target="_blank" rel="noopener">${setText('Music from Openverse', 'Openly licensed music found across the web. Each track links to its source.')}${icon('external', 'set-chev')}</a>

@@ -25,13 +25,13 @@
 - Optionally, Creative Commons music from [Jamendo](https://www.jamendo.com) in search and on Home (stream only, see Build it).
 - Start a radio from any track, and let a list keep going with similar music when it ends.
 - Daily Discovery on Home: a radio mix seeded by one of your own tracks, a different one each day.
-- Top songs in Indonesia and the US from the Apple Music chart. The originals do not stream on Musikin, so a song opens a search for covers and versions by independent artists.
+- Top songs in Indonesia and the US from the Apple Music chart. The originals do not stream on Musikin, so a song opens a search for covers, remixes, nightcore, sped up and lo-fi versions by independent artists.
 - Hit radio: pop stations in Indonesia (Prambors, Jak FM and others) and Top 40 stations in the US play the original hits live.
 - Mood lists in Search (Chill, Focus, Night, Happy, Workout): the most played Audius tracks whose artists tagged them with a matching mood and genre, so a mood is not just a title search.
 - Import audio files from your phone. They stay on the phone.
 
 **Keep**
-- Like tracks, build playlists, and reorder them by dragging the handle.
+- Like tracks, build playlists, and reorder them by dragging the handle. Near the top or bottom edge a long list scrolls while you drag.
 - Save Audius artists, albums and playlists to your library.
 - Download tracks whose artist allows it, with their artwork, and play them offline.
 - Save a backup file to `Documents/Musikin` and restore it on another phone.

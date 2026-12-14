@@ -13,7 +13,7 @@ Keyboard shortcuts,playback,could,yes,yes,
 Home with recently played,browse,must,yes,yes,
 Browse collections,browse,must,yes,yes,
 Search tracks and playlists,search,must,yes,yes,
-Browse by mood,search,could,yes,yes,
+Browse by mood,search,could,yes,yes,Audius mood and genre tags, most played first
 Like a track,library,must,yes,yes,
 Liked songs list,library,must,yes,yes,
 Create playlist,library,must,yes,yes,
@@ -27,7 +27,7 @@ Light / dark theme,settings,should,yes,yes,
 Data persists between visits,platform,must,yes,yes,
 Play own audio files,platform,should,no,yes,added: replaces licensed catalogue
 Installable Android / iOS app,platform,should,yes,partial,Capacitor Android project added; iOS needs a Mac
-Trending and genre charts,browse,should,yes,yes,Audius trending
+Trending and genre charts,browse,should,yes,yes,Audius trending; top songs in Indonesia and the US from the Apple Music chart open a covers search
 Email and password sign-in,platform,should,yes,yes,"accounts on this device, PBKDF2 hashed"
 Sleep timer and playback speed,playback,could,yes,yes,
 Artist pages,browse,should,yes,yes,"Audius artists: popular, albums, similar"
@@ -48,3 +48,4 @@ Sidebar library (desktop),library,should,yes,yes,liked / downloads / playlists /
 Library backup and restore,library,should,no,yes,"JSON file, merge on restore; Android copies to clipboard until filesystem plugin"
 Speed and sleep timer in player,playback,could,yes,yes,compact selects in Now Playing
 Keyboard shortcuts,playback,could,yes,yes,Space / arrows / Shift+arrows
+Hit radio,playback,could,yes,yes,Radio Browser pop stations in Indonesia and Top 40 in the US play the original hits live

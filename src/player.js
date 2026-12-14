@@ -107,8 +107,8 @@ async function loadCurrent(autoplay = true) {
     if (err?.name === 'NotAllowedError') {
       player.status = 'paused';
     } else {
-      player.status = 'error';
       console.warn('Musikin: could not play', track.id, err);
+      failed();
     }
   }
   emit('status');
@@ -122,6 +122,7 @@ function setQueue(q, autoplay = true) {
 export function playList(ids, start = 0, { shuffle = false } = {}) {
   if (!ids.length) return;
   unlock();
+  failures = 0;
   const q = Q.createQueue(ids, start, { repeat: player.queue.repeat });
   return setQueue(shuffle ? Q.setShuffle(q, true) : player.queue.shuffle ? Q.setShuffle(q, true) : q);
 }
@@ -231,7 +232,7 @@ export function pruneQueue() {
   } else emit('queue');
 }
 
-audio.addEventListener('playing', () => { player.status = 'playing'; emit('status'); });
+audio.addEventListener('playing', () => { failures = 0; player.status = 'playing'; emit('status'); });
 audio.addEventListener('pause', () => { if (player.status === 'playing') player.status = 'paused'; emit('status'); });
 audio.addEventListener('timeupdate', () => {
   if (player.status === 'loading') return;
@@ -249,9 +250,25 @@ audio.addEventListener('ended', () => {
 });
 audio.addEventListener('error', () => {
   if (!audio.getAttribute('src')) return;
+  failed();
+});
+
+// A track that will not play (a dead link, a station off the air) skips to the next one after a
+// moment, so one bad stream does not stop the music. After three in a row it stops and waits.
+let failures = 0;
+function failed() {
   player.status = 'error';
   emit('status');
-});
+  const id = Q.current(player.queue);
+  if (++failures > 3) return;
+  setTimeout(() => {
+    if (player.status !== 'error' || Q.current(player.queue) !== id) return; // the user acted meanwhile
+    const n = Q.next(player.queue);
+    if (!n || Q.current(n) === id) return;
+    emit('skip');
+    setQueue(n);
+  }, 1500);
+}
 
 // Lock screen, notification and media keys. On Android the plugin also runs a
 // media-playback foreground service, which keeps audio going with the screen off.
